@@ -1,0 +1,6 @@
+#4 [2/9] RUN apt-get update
+#4 11.20 Err:1 http://archive.ubuntu.com/ubuntu noble InRelease
+#4 11.21   Temporary failure resolving 'archive.ubuntu.com'
+#4 11.40 E: Failed to fetch http://archive.ubuntu.com/ubuntu/dists/noble/InRelease  Temporary failure resolving 'archive.ubuntu.com'
+#4 ERROR: process "/bin/sh -c apt-get update" did not complete successfully: exit code: 100
+ERROR: failed to solve: process "/bin/sh -c apt-get update" did not complete successfully: exit code: 100

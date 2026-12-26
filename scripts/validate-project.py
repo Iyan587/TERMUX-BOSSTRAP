@@ -19,6 +19,7 @@ REQUIRED = [
     "config/source-mirrors.txt",
     "config/recipe-patches.txt",
     "config/removed-files.txt",
+    "config/peta-scripts.txt",
     "scripts/build-bootstrap.sh",
     "scripts/prune-removed-files.sh",
     "scripts/satu-workflow.sh",
@@ -114,6 +115,28 @@ for marker in (
 ):
     if marker not in builder:
         errors.append(f"Build script marker missing: {marker}")
+
+# --- Peta scripts/ bersarang (dipakai workflow untuk merakit ulang hasil sinkron Drive) ----------
+_nested = sorted(
+    p.relative_to(ROOT).as_posix()
+    for top in ("app-generator", "dtp-app")
+    for p in (ROOT / top).rglob("*")
+    if p.is_file() and "scripts" in p.relative_to(ROOT).parts[1:-1] and "__pycache__" not in p.parts
+)
+_peta = read("config/peta-scripts.txt").splitlines()
+for _p in sorted(set(_nested) - set(_peta)):
+    errors.append(f"config/peta-scripts.txt belum memuat {_p}")
+for _p in sorted(set(_peta) - set(_nested)):
+    errors.append(f"config/peta-scripts.txt memuat berkas yang tidak ada: {_p}")
+# Sinkron Drive menggabungkan semua scripts/ ke root: dua berkas dengan sisa jalur sama akan saling menimpa.
+_tails = {p.relative_to(ROOT / "scripts").as_posix() for p in (ROOT / "scripts").rglob("*") if p.is_file() and "__pycache__" not in p.parts}
+for _p in _peta:
+    if "/scripts/" not in _p:
+        continue
+    _tail = _p.split("/scripts/", 1)[1]
+    if _tail in _tails:
+        errors.append(f"Nama skrip bentrok setelah digabung sinkron: scripts/{_tail} ({_p})")
+    _tails.add(_tail)
 
 # --- ATURAN 1 MUTLAK: hanya satu workflow, tidak ada folder .github lain -------------------------
 _wf_dir = ROOT / ".github" / "workflows"
