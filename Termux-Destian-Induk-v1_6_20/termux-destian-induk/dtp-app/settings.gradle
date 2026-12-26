@@ -1,0 +1,9 @@
+// ndk-build (dipakai :app, :termux-shared, :terminal-emulator) tidak bisa memproses path yang mengandung spasi.
+// Gejalanya: "Android NDK: Your APP_BUILD_SCRIPT points to an unknown file". Gagal lebih awal dengan pesan yang jelas.
+if (rootDir.absolutePath.contains(' ')) {
+    throw new GradleException("Path project mengandung spasi:\n  " + rootDir.absolutePath +
+        "\nndk-build tidak mendukung spasi di path. Pindahkan/rename folder project ke path TANPA spasi " +
+        "(contoh: D:\\termux-destian), hapus folder .gradle, .idea, dan semua build/.cxx, lalu buka ulang di Android Studio.")
+}
+
+include ':app', ':termux-shared', ':terminal-emulator', ':terminal-view'

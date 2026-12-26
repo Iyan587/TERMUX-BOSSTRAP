@@ -151,8 +151,8 @@ jobs:
       IN_REUSE_RUN_ID: ${{ inputs.reuse_bootstrap_run_id }}
       GH_REPO: ${{ github.repository }}
       # Sidik jari SHA-256 sertifikat tanda tangan milik pemilik (informasi publik, bukan rahasia).
-      # Dibaca dari variabel repo DESTIAN_CERT_SHA256 (ditulis alur kerja 6 saat kunci dibuat); cadangan: kunci destian-dtp (20 Des 2026).
-      DESTIAN_CERT_SHA256: ${{ vars.DESTIAN_CERT_SHA256 || '03:E4:42:37:AF:73:72:B6:62:ED:32:91:8A:1D:BC:1D:06:97:76:B2:FD:C0:81:9C:64:A9:3F:D3:D9:40:24:33' }}
+      # Dibaca dari variabel repo DESTIAN_CERT_SHA256 (ditulis alur kerja 6 saat kunci dibuat); cadangan: kunci destian-dtp (26 Des 2026).
+      DESTIAN_CERT_SHA256: ${{ vars.DESTIAN_CERT_SHA256 || '1A:75:8F:A7:76:38:F6:D5:EF:44:34:7A:0A:A0:B4:99:A8:C4:93:98:1F:02:AE:0D:DF:83:AD:6E:FE:62:AB:50' }}
 
     steps:
       # 1.6.8: batas waktu job dihitung dari awal (340 dari 360 menit; sisanya untuk menyusun dan mengunggah hasil). Tahap repo apt
@@ -984,7 +984,7 @@ jobs:
     env:
       GH_REPO: ${{ github.repository }}
       GH_TOKEN: ${{ github.token }}
-      DESTIAN_CERT_SHA256: ${{ vars.DESTIAN_CERT_SHA256 || '03:E4:42:37:AF:73:72:B6:62:ED:32:91:8A:1D:BC:1D:06:97:76:B2:FD:C0:81:9C:64:A9:3F:D3:D9:40:24:33' }}
+      DESTIAN_CERT_SHA256: ${{ vars.DESTIAN_CERT_SHA256 || '1A:75:8F:A7:76:38:F6:D5:EF:44:34:7A:0A:A0:B4:99:A8:C4:93:98:1F:02:AE:0D:DF:83:AD:6E:FE:62:AB:50' }}
     steps:
       - name: Ambil APK aarch64
         continue-on-error: true

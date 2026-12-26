@@ -1,0 +1,26 @@
+2026-12-10T13:23:48.9768555Z > Task :app:compileDebugJavaWithJavac
+2026-12-10T13:23:48.9789225Z /home/runner/work/TERMUX-BOSSSTRAP/TERMUX-BOSSSTRAP/dtp-app/app/src/main/java/com/termux/app/tampilan/AnimasiLatarView.java:841: error: cannot find symbol
+2026-12-10T13:23:48.9808551Z         if (mTeksMemuat == null) mTeksMemuat = getResources().getString(R.string.animasi_memuat);
+2026-12-10T13:23:48.9828628Z                                                                                 ^
+2026-12-10T13:23:48.9868565Z   symbol:   variable animasi_memuat
+2026-12-10T13:23:48.9888224Z   location: class string
+2026-12-10T13:23:49.2739489Z Note: Some input files use or override a deprecated API.
+2026-12-10T13:23:49.2756893Z Note: Recompile with -Xlint:deprecation for details.
+2026-12-10T13:23:49.2780609Z 1 error
+2026-12-10T13:23:49.3703739Z 
+2026-12-10T13:23:49.3718742Z > Task :app:compileDebugJavaWithJavac FAILED
+2026-12-10T13:23:51.3918836Z FAILURE: Build failed with an exception.
+2026-12-10T13:23:51.3948011Z 
+2026-12-10T13:23:51.3998459Z * What went wrong:
+2026-12-10T13:23:51.4008969Z Execution failed for task ':app:compileDebugJavaWithJavac' (registered by plugin 'com.android.internal.application').
+2026-12-10T13:23:51.4048566Z > Compilation failed; see the compiler output below.
+2026-12-10T13:23:51.4068219Z   Note: Recompile with -Xlint:deprecation for details.
+2026-12-10T13:23:51.4099924Z   /home/runner/work/TERMUX-BOSSSTRAP/TERMUX-BOSSSTRAP/dtp-app/app/src/main/java/com/termux/app/tampilan/AnimasiLatarView.java:841: error: cannot find symbol
+2026-12-10T13:23:51.4138048Z           if (mTeksMemuat == null) mTeksMemuat = getResources().getString(R.string.animasi_memuat);
+2026-12-10T13:23:51.4152089Z                                                                                   ^
+2026-12-10T13:23:51.4182361Z     symbol:   variable animasi_memuat
+2026-12-10T13:23:51.4214585Z     location: class string
+2026-12-10T13:23:51.4238504Z   Note: Some input files use or override a deprecated API.
+2026-12-10T13:23:51.4278433Z   1 error
+2026-12-10T13:23:51.7828769Z BUILD FAILED in 1m 28s
+2026-12-10T13:23:52.0811438Z ##[error]Process completed with exit code 1.

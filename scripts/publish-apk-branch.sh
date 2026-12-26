@@ -7,7 +7,7 @@
 #
 # Pemakaian:
 #   bash scripts/publish-apk-branch.sh [--dir apk-out] [--branch apk] [--remote URL] [--dry-run]
-# Env: GH_TOKEN (atau GITHUB_TOKEN), GITHUB_REPOSITORY (mis. Destian27/TERMUX-BOSSSTRAP) bila --remote tidak diberi.
+# Env: GH_TOKEN (atau GITHUB_TOKEN), GITHUB_REPOSITORY (mis. Iyan587/TERMUX-BOSSTRAP) bila --remote tidak diberi.
 set -Eeuo pipefail
 
 DIR='apk-out'; BRANCH='apk'; REMOTE=''; DRY=false
