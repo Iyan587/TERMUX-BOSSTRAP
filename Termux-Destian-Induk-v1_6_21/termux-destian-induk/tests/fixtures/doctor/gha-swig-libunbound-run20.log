@@ -1,0 +1,45 @@
+2026-12-12T15:15:39.2545768Z env:
+2026-12-12T15:15:39.2546366Z   TERMUX_APP_PACKAGE: com.destian.termux
+2026-12-12T15:15:39.2547071Z   TERMUX_ARCHITECTURES: aarch64
+2026-12-12T15:15:39.2547779Z   TERMUX_PACKAGE_PROFILE: minimal
+2026-12-12T15:15:39.2548632Z   TERMUX_EXTRA_PACKAGES: python,openssh,curl,tar,which,ca-certificates
+2026-12-12T15:15:39.2549831Z   TERMUX_ANDROID10: false
+2026-12-12T15:15:39.2550453Z   TERMUX_DESTIAN_REPO_URL: 
+2026-12-12T15:15:39.2551082Z   TERMUX_SKIP_UNNEEDED_SUBPACKAGES: true
+2026-12-12T15:15:39.2551745Z   TERMUX_BUILD_ATTEMPTS: 2
+2026-12-12T15:15:47.8192127Z [2026-12-12 15:15:47 UTC] Skip subpackage tak terpakai: false (dimatikan otomatis; diminta: true)
+2026-12-12T15:19:34.2944475Z [PATCH] TERMUX_APP__NAMESPACE: 1 baris diubah
+2026-12-12T15:19:34.2945367Z [PATCH] sumber apt -> https://destian27.github.io/TERMUX-BOSSSTRAP/
+2026-12-12T15:19:34.2947249Z [PATCH] pkg diganti versi tanpa mirror resmi
+2026-12-12T15:19:34.7348012Z [2026-12-12 15:19:34 UTC] Build percobaan 1 dari 2...
+2026-12-12T15:19:35.0124658Z Ignoring -i option to download dependencies since repo package name (com.termux) does not equal app package name (com.destian.termux)
+2026-12-12T15:19:35.0920394Z ERROR: NDK not pointing at a directory!
+2026-12-12T15:19:35.0936459Z Failed to build package 'gpgv' for arch 'aarch64'
+2026-12-12T15:19:35.0937738Z [*] Building 'gpgv' exited with exit code 1
+2026-12-12T15:19:35.1768907Z [2026-12-12 15:19:35 UTC] Image Docker builder tidak cocok dengan NDK yang diharapkan source. Membangun image yang cocok lalu mengulang build...
+2026-12-12T15:19:35.1784544Z [2026-12-12 15:19:35 UTC] Membangun image Docker builder dari Dockerfile source (sekitar 15-25 menit)...
+2026-12-12T15:28:59.9261780Z [2026-12-12 15:28:59 UTC] Image builder lokal siap: ghcr.io/termux/package-builder:latest
+2026-12-12T15:28:59.9280173Z [2026-12-12 15:28:59 UTC] Build percobaan 1 dari 2...
+2026-12-12T15:58:43.3954866Z Skipping the already installed dependency python module wheel
+2026-12-12T15:58:43.4023757Z Installing the dependency python module swig if necessary...
+2026-12-12T15:58:44.1236900Z Collecting swig
+2026-12-12T15:58:44.1527273Z   Downloading swig-4.5.1-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.whl.metadata (3.3 kB)
+2026-12-12T15:58:44.1599428Z Downloading swig-4.5.1-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.whl (1.9 MB)
+2026-12-12T15:58:44.2003697Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.9/1.9 MB 54.9 MB/s eta 0:00:00
+2026-12-12T15:58:44.2712431Z Installing collected packages: swig
+2026-12-12T15:58:44.4692285Z Successfully installed swig-4.5.1
+2026-12-12T15:58:51.6162665Z checking for swig... /home/builder/.termux-build/python3.12-crossenv-prefix-bionic-aarch64/build/bin/swig
+2026-12-12T15:59:25.8066722Z libtool: compile:  aarch64-linux-android-clang -I. -isystem/data/data/com.destian.termux/files/usr/include/c++/v1 -isystem/data/data/com.destian.termux/files/usr/include -I/data/data/com.destian.termux/files/usr/include/python3.12 -I/data/data/com.destian.termux/files/usr/include -I/data/data/com.destian.termux/files/usr/include -I/data/data/com.destian.termux/files/usr/include -I/data/data/com.destian.termux/files/usr/include -DSRCDIR=. -fstack-protector-strong -Oz -pthread -c smallapp/unbound-anchor.c -o unbound-anchor.o >/dev/null 2>&1
+2026-12-12T15:59:26.4511230Z libunbound/python/libunbound_wrap.c:5641:3: error: use of undeclared identifier '$function'
+2026-12-12T15:59:26.4532397Z  5641 |   $function 
+2026-12-12T15:59:26.4532831Z       |   ^
+2026-12-12T15:59:26.5338153Z  generated.
+2026-12-12T15:59:26.5378785Z make: *** [Makefile:323: libunbound_wrap.lo] Error 1
+2026-12-12T15:59:26.5379715Z make: *** Waiting for unfinished jobs....
+2026-12-12T15:59:26.9422311Z [*] Building 'gpgv' exited with exit code 2
+2026-12-12T15:59:26.9422904Z Failed to build package 'gpgv' for arch 'aarch64'
+2026-12-12T15:59:27.4258153Z 
+2026-12-12T15:59:27.4260123Z [2026-12-12 15:59:27 UTC] Kegagalan tidak tampak seperti masalah download/jaringan (tidak ada pola itu di 200 baris terakhir log). Build tidak diulang.
+2026-12-12T15:59:27.4859658Z 
+2026-12-12T15:59:27.4865892Z Penyebab: bukan masalah download/jaringan maupun NDK. Cari "Failed to build package" lalu baca error pertama (bukan yang terakhir) di build.log.
+2026-12-12T15:59:27.4867395Z [ERROR] Build gagal setelah 1 percobaan. Cari 'Failed to build package' dan 'Failed to download' di build.log.

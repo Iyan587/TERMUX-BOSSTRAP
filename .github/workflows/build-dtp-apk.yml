@@ -175,9 +175,12 @@ jobs:
       # 1.6.15 (run 31): (a) tidak lagi berhenti lebih awal bila tidak ada kit bersarang, sehingga pemeriksaan akhir selalu jalan dan
       # pesan error menyebut berkas kit yang hilang; (b) zip kit (Termux-Destian-Induk*.zip) yang ikut ter-upload ke repo diekstrak
       # otomatis bila root belum lengkap (upload web GitHub dibatasi 100 berkas, jadi sering hanya sebagian yang masuk).
+      # 1.6.21 (run 20261226): repo hanya berisi sebagian kit (VERSION, config/, dtp-app/gradlew tidak ada) sehingga 12 langkah
+      # ikut merah. Sekarang: (a) cukup upload SATU berkas zip kit ke root repo, pohon kerja diganti bersih dengan isi zip;
+      # (b) zip yang versinya lebih baru dari root juga dipakai; (c) bila kit tetap tidak ada, job berhenti di sini dengan
+      # satu pesan jelas (tidak ada yang bisa dibangun, jadi langkah ini sengaja TANPA continue-on-error).
       - name: Select kit folder (wrapper from upload)
         id: kit
-        continue-on-error: true
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -188,9 +191,12 @@ jobs:
           #   kit_ok  = kit LENGKAP (kit_min + dua daftar paket wajib). Dipakai untuk memilih folder pembungkus/zip yang lebih utuh.
           # Kit yang lolos kit_min tetapi kurang config tetap dipakai dengan PERINGATAN: build-bootstrap.sh memulihkan dua daftar itu
           # dari salinan bawaannya (isi sama persis dengan config/, dijaga oleh scripts/validate-project.py).
-          kit_min() { [[ -f "$1/VERSION" && -f "$1/scripts/build-bootstrap.sh" && -f "$1/dtp-app/gradlew" ]]; }
+          wajib=(VERSION scripts/build-bootstrap.sh scripts/prune-removed-files.sh config/removed-files.txt config/package-profiles/minimal.txt
+                 dtp-app/gradlew dtp-app/gradle.properties dtp-app/app/build.gradle)
+          kit_min() { local f; for f in "${wajib[@]}"; do [[ -f "$1/$f" ]] || return 1; done; }
           kit_ok() { kit_min "$1" && [[ -f "$1/config/paket-wajib-inti.txt" && -f "$1/config/paket-wajib.txt" ]]; }
-          kit_missing() { local f; for f in VERSION scripts/build-bootstrap.sh config/paket-wajib-inti.txt config/paket-wajib.txt dtp-app/gradlew; do [[ -f "$1/$f" ]] || printf '%s ' "$f"; done; }
+          kit_missing() { local f; for f in "${wajib[@]}" config/paket-wajib-inti.txt config/paket-wajib.txt; do [[ -f "$1/$f" ]] || printf '%s ' "$f"; done; }
+          ver_gt() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" == "$1" ]]; }
           mapfile -t found < <(find . -mindepth 3 -maxdepth 6 \( -path ./.git -o -path ./dtp-app -o -path ./app-generator \) -prune -o -type f -path '*/scripts/build-bootstrap.sh' -print | sed 's#/scripts/build-bootstrap.sh$##' | sort)
           best=''; best_ver=''
           for d in "${found[@]}"; do
@@ -198,7 +204,7 @@ jobs:
             v="$(tr -d '[:space:]' < "$d/VERSION")"
             if [[ -z "$best" || "$(printf '%s\n%s\n' "$best_ver" "$v" | sort -V | tail -n1)" == "$v" ]]; then best="$d"; best_ver="$v"; fi
           done
-          root_ver="$(tr -d '[:space:]' < VERSION 2>/dev/null || true)"
+          root_ver="$(cat VERSION 2>/dev/null | tr -d '[:space:]' || true)"
           if [[ -n "$best" ]]; then
             if ! kit_ok . || [[ "$(printf '%s\n%s\n' "${root_ver:-0}" "$best_ver" | sort -V | tail -n1)" == "$best_ver" && "$best_ver" != "$root_ver" ]]; then
               echo "::warning::Kit $best_ver ada di folder pembungkus '$best' (root: ${root_ver:-tidak ada}). Dipakai sebagai root untuk build ini. Perbaiki repo dengan: bash kirim-ke-github.sh (menghapus folder pembungkus)."
@@ -211,25 +217,28 @@ jobs:
             echo "::warning::Folder pembungkus '$top' dibuang dari pohon kerja build ini (masih ada di repo)."
             rm -rf -- "./$top"
           done
-          if ! kit_ok .; then
-            mapfile -t zips < <(find . -maxdepth 3 -type f -iname 'Termux-Destian-Induk*.zip' -not -path './.git/*' | sort -V)
-            for (( i=${#zips[@]}-1; i>=0; i-- )); do
-              z="${zips[$i]}"; tmp="$(mktemp -d)"
-              if unzip -q -o "$z" -d "$tmp" 2>/dev/null; then
-                cand="$(find "$tmp" -maxdepth 4 -type f -path '*/scripts/build-bootstrap.sh' -print | sed 's#/scripts/build-bootstrap.sh$##' | head -n1)"
-                if [[ -n "$cand" ]] && kit_ok "$cand"; then
-                  echo "::warning::Root repo tidak lengkap (kurang: $(kit_missing .)). Memakai kit $(tr -d '[:space:]' < "$cand/VERSION") dari zip '$z' untuk build ini. Perbaiki repo dengan: bash kirim-ke-github.sh."
-                  cp -a "$cand"/. .
-                  rm -rf "$tmp"
-                  break
-                fi
-              fi
-              rm -rf "$tmp"
+          mapfile -t zips < <(find . -maxdepth 3 -type f -iname 'Termux-Destian-Induk*.zip' -not -path './.git/*' | sort -V)
+          if (( ${#zips[@]} > 0 )); then
+            zip_tmp="$(mktemp -d)"; zip_dir=''; zip_ver=''; n=0
+            for z in "${zips[@]}"; do
+              n=$(( n + 1 ))
+              if ! unzip -q -o "$z" -d "$zip_tmp/$n"; then echo "::warning::Zip '$z' rusak atau tidak lengkap; dilewati. Upload ulang zip itu."; continue; fi
+              cand="$(find "$zip_tmp/$n" -maxdepth 4 -type f -path '*/scripts/build-bootstrap.sh' -print | sed 's#/scripts/build-bootstrap.sh$##' | sort | head -n1)"
+              if [[ -z "$cand" ]] || ! kit_ok "$cand"; then echo "::warning::Zip '$z' tidak berisi kit lengkap; dilewati."; continue; fi
+              v="$(tr -d '[:space:]' < "$cand/VERSION")"
+              if [[ -z "$zip_dir" ]] || ! ver_gt "$zip_ver" "$v"; then zip_dir="$cand"; zip_ver="$v"; fi
             done
-            while IFS= read -r z; do rm -f -- "$z"; done < <(find . -maxdepth 3 -type f -iname 'Termux-Destian-Induk*.zip' -not -path './.git/*')
+            root_ver="$(cat VERSION 2>/dev/null | tr -d '[:space:]' || true)"
+            if [[ -n "$zip_dir" ]] && { ! kit_ok . || ver_gt "$zip_ver" "${root_ver:-0}"; }; then
+              echo "::notice::Memakai kit $zip_ver dari zip di repo (root: ${root_ver:-tidak lengkap}). Pohon kerja build diganti bersih dengan isi zip."
+              find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf -- {} +
+              cp -a "$zip_dir"/. .
+            fi
+            rm -rf -- "$zip_tmp"
+            find . -maxdepth 3 -type f -iname 'Termux-Destian-Induk*.zip' -not -path './.git/*' -delete
           fi
           if ! kit_min .; then
-            echo "::error::Kit tidak ditemukan di root repo, folder pembungkus, maupun zip. Berkas kit yang tidak ada di root: $(kit_missing .)— biasanya upload ke GitHub hanya membawa sebagian berkas (web GitHub membatasi 100 berkas per upload). Perbaikan: dari folder kit di Termux/Cloud Shell jalankan 'bash kirim-ke-github.sh'."
+            echo "::error::Kit di repo tidak lengkap. Hilang: $(kit_missing .). PERBAIKAN: upload SATU berkas Termux-Destian-Induk-vX.zip (JANGAN diekstrak) ke root repo lewat Add file > Upload files, lalu Run workflow lagi."
             exit 1
           fi
           # 1.6.17: kit_min lolos tetapi config kurang = jangan matikan build; cukup beri peringatan yang terlihat di ringkasan run.

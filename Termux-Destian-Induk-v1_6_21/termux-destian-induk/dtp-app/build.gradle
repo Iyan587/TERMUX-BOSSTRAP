@@ -1,0 +1,29 @@
+buildscript {
+    repositories {
+        mavenCentral()
+        google()
+    }
+    dependencies {
+        classpath "com.android.tools.build:gradle:9.4.0"
+    }
+}
+
+// ABI (arsitektur CPU) yang dibangun. Default arm64-v8a (HP Android 64-bit modern, mis. Redmi Note 9)
+// supaya kompilasi native dan unduhan bootstrap kira-kira 4x lebih sedikit.
+// Ubah lewat gradle.properties (termuxAbi=...) atau variabel lingkungan TERMUX_ABI.
+// Nilai yang diterima: arm64-v8a, armeabi-v7a, x86, x86_64, atau all (semua arsitektur seperti semula).
+ext.abiTarget = (System.getenv("TERMUX_ABI") ?: findProperty("termuxAbi") ?: "arm64-v8a").toString().trim()
+if (!(ext.abiTarget in ["arm64-v8a", "armeabi-v7a", "x86", "x86_64", "all"])) {
+    throw new GradleException("termuxAbi/TERMUX_ABI tidak valid: \"" + ext.abiTarget +
+        "\". Pilih: arm64-v8a, armeabi-v7a, x86, x86_64, atau all.")
+}
+ext.abiList = (ext.abiTarget == "all") ? ["x86", "x86_64", "armeabi-v7a", "arm64-v8a"] : [ext.abiTarget]
+ext.abiTunggal = (ext.abiTarget != "all")
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+        maven { url "https://jitpack.io" }
+    }
+}

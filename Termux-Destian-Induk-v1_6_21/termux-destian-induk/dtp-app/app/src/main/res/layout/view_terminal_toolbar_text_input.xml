@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v1.0.3: halaman input teks = kolom ketik + tombol Enter biru (panah) di kanan.
+     v1.6.7: ikon tombol = panah ke atas (ic_enter_kirim), bukan lagi pesawat kertas.
+     v1.4.3: textNoSuggestions + flagNoPersonalizedLearning: papan ketik tidak mengoreksi otomatis, tidak menyisipkan
+     saran, dan tidak mempelajari isinya (perintah, token, password yang diketik di kolom ini). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="horizontal">
+
+    <EditText
+        android:id="@+id/terminal_toolbar_text_input"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:imeOptions="actionSend|flagNoFullscreen|flagNoPersonalizedLearning"
+        android:maxLines="1"
+        android:inputType="text|textNoSuggestions"
+        android:importantForAutofill="no"
+        android:textColor="@android:color/white"
+        android:textColorHighlight="@android:color/darker_gray"
+        android:paddingTop="0dp"
+        android:textCursorDrawable="@null"
+        android:paddingBottom="0dp"
+        tools:ignore="LabelFor" />
+
+    <!-- Tidak mengambil fokus: papan ketik tetap terbuka dan kursor tetap di kolom ketik saat ditekan. -->
+    <ImageButton
+        android:id="@+id/terminal_toolbar_enter_button"
+        android:layout_width="52dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="4dp"
+        android:layout_marginEnd="4dp"
+        android:layout_marginTop="3dp"
+        android:layout_marginBottom="3dp"
+        android:background="@drawable/bg_tombol_enter_biru"
+        android:contentDescription="@string/action_terminal_enter"
+        android:focusable="false"
+        android:focusableInTouchMode="false"
+        android:padding="6dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_enter_kirim" />
+</LinearLayout>
