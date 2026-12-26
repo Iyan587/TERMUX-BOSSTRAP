@@ -1,0 +1,36 @@
+# Override sumber paket upstream yang URL-nya sudah mati (dipakai scripts/build-bootstrap.sh, jalur A dan C,
+# lewat scripts/source_url_overrides.py). Satu baris per paket:
+#
+#   <paket> <versi> <sha256> <url-arsip>
+#
+# Kapan dipakai: build berhenti di tahap unduh source dengan `curl: (22) ... error: 404` lalu
+# `Failed to download <url>`, ATAU (sejak 1.5.2) dengan `Wrong checksum for <url>` tepat setelah unduhan yang hanya
+# beberapa KB. Itu bukan gangguan jaringan: berkasnya sudah dihapus/dipindah dari server dan resep upstream belum
+# diperbarui (server yang memindahkan berkas kadang mengalihkan alamat lama ke halaman web yang menjawab HTTP 200,
+# jadi curl menganggapnya berhasil), sehingga mengulang build tidak akan pernah berhasil.
+#
+# Aturan keamanan (semuanya diperiksa script; bila ada yang gagal, override TIDAK dipasang dan build berjalan
+# seperti biasa, jadi paling buruk hasilnya sama dengan tanpa file ini):
+#   1. Resep paket harus ada di upstream hasil clone dan memakai bentuk sederhana (satu TERMUX_PKG_VERSION,
+#      satu TERMUX_PKG_SRCURL, satu TERMUX_PKG_SHA256).
+#   2. Sumber di resep sekarang harus terbukti mati: (a) HTTP 404 atau 410, atau (b) HTTP 200 tetapi URL-nya berakhiran
+#      arsip (.tar.gz, .tgz, .tar.xz, .tar.bz2, .zip, ...), isinya TIDAK berawalan tanda tangan format arsip, dan
+#      sha256-nya berbeda dari resep (server memindahkan berkas lalu mengalihkan ke halaman web). Bila masih bisa
+#      diunduh sebagai arsip, bila URL-nya tanpa ekstensi arsip (tidak bisa dinilai), atau bila gagal karena sebab
+#      sementara (timeout, 5xx), resep tidak disentuh. Jadi bila upstream sudah memperbaiki resepnya, baris ini
+#      otomatis tidak terpakai.
+#   3. Arsip pengganti diunduh sebelum build dan sha256-nya harus sama persis dengan kolom <sha256>.
+#   4. Hanya tiga baris (versi, URL, sha256) di resep hasil clone yang diganti; berkas patch di folder resep tetap
+#      dipakai. Source repo ini dan repo upstream tidak diubah.
+#
+# Nonaktifkan semua override: TERMUX_SOURCE_URL_OVERRIDES=off
+# Pakai berkas lain:          TERMUX_SOURCE_URL_OVERRIDES=/path/ke/berkas.txt
+
+# dos2unix: dibutuhkan saat build oleh `7zip` (profil minimal/standard/developer). Resep di ref `infra-improvs`
+# memakai versi 7.5.2 dari waterlan.home.xs4all.nl yang sudah 404 (log GitHub Actions 5 Desember 2026, dua percobaan
+# gagal dengan hasil sama). Pada 9 Desember 2026 (run 12) alamat lama itu tidak lagi menjawab 404, melainkan HTTP 200
+# dengan berkas 12477 byte setelah dua pengalihan, sehingga kit 1.5.1 mengira sumbernya masih sehat dan override ini
+# tidak terpasang; sejak 1.5.2 kasus itu dikenali sebagai sumber mati. Nilai versi/URL/sha256 di bawah diambil dari
+# resep dos2unix di snapshot termux-packages yang ikut di repo ini (dtp-app/termux-packages/packages/dos2unix/build.sh).
+# Bagi `7zip`, dos2unix hanya BUILD_DEPENDS (dipakai mengonversi akhir baris source saat build).
+dos2unix 7.5.7 669ee27120ae71589f638fe3a167d6ea54f8633f5ab1b282551bd7a7c9510dfa https://waterlander.net/dos2unix/files/dos2unix-7.5.7.tar.gz

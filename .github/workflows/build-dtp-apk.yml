@@ -1,0 +1,1082 @@
+name: Termux Destian DTP APK Sekali Jalan
+
+'on':
+  workflow_dispatch:
+    inputs:
+      architectures:
+        description: 'Arsitektur target. all = APK UNIVERSAL (arm64-v8a, armeabi-v7a, x86, x86_64 dalam satu APK, jalan di semua HP/tablet/emulator Android). Pilih satu arsitektur (mis. aarch64 untuk Redmi Note 9) hanya bila ingin build lebih cepat.'
+        required: true
+        type: choice
+        options:
+          - all
+          - aarch64
+          - arm
+          - i686
+          - x86_64
+        default: all
+      package_profile:
+        description: 'Paket di dalam bootstrap. minimal = paling cepat.'
+        required: true
+        type: choice
+        options:
+          - minimal
+          - standard
+          - developer
+          - custom
+        default: minimal
+      additional_packages:
+        description: 'OPSIONAL, di luar paket wajib (koma tanpa spasi), mis. nodejs-lts,php. Paket wajib (python, openssh, git, gh, ttyd, dst; daftar: config/paket-wajib*.txt) SUDAH otomatis ikut setiap build, tidak perlu diketik. Kosongkan saja.'
+        required: false
+        type: string
+        default: ''
+      paket_wajib_lengkap:
+        description: 'Sertakan paket wajib LENGKAP (config/paket-wajib.txt, puluhan paket). Aktif = bootstrap lengkap, build berjam-jam per arsitektur. Dengan arsitektur all, empat arsitektur dibangun PARALEL (satu runner masing-masing, batas 6 jam sendiri-sendiri) dan hasilnya satu APK per arsitektur di GitHub Release. Bila waktu habis, paket yang sudah selesai tersimpan: klik Re-run failed jobs untuk melanjutkan. Mati (bawaan) = hanya paket inti (python, openssh, which, ca-certificates, curl, tar).'
+        required: true
+        type: boolean
+        default: false
+      reuse_bootstrap_run_id:
+        description: 'OPSIONAL, super cepat: isi ID run sebelumnya (angka di URL run) untuk memakai ulang bootstrap-nya dan hanya membangun APK. Kosongkan untuk membangun bootstrap baru.'
+        required: false
+        type: string
+        default: ''
+      android10:
+        description: 'Format bootstrap Android 10+. Aktifkan untuk Android 10 atau lebih baru.'
+        required: true
+        type: boolean
+        default: false
+      skip_unneeded_subpackages:
+        description: 'Build bootstrap lebih cepat. Otomatis dimatikan bila ada paket tambahan selain 7zip (mis. python), karena subpackage dependensinya bisa terlewat.'
+        required: true
+        type: boolean
+        default: true
+      rebuild_bootstrap:
+        description: 'Paksa bangun ulang bootstrap dan repo apt (abaikan cache). Biarkan mati untuk build cepat.'
+        required: false
+        type: boolean
+        default: false
+      continue_on_error:
+        description: 'Tetap jalan saat ada paket gagal (1.6.5): paket wajib lengkap/tambahan yang gagal (atau dependensinya) dibuang, dependensi build dilepas, build dilanjutkan, lalu semua yang dilewati dilaporkan. Paket wajib INTI tidak pernah dibuang. Matikan bila ingin build berhenti di error pertama.'
+        required: false
+        type: boolean
+        default: true
+      build_attempts:
+        description: 'Maksimum percobaan build bootstrap. Diulang hanya bila gagal karena download/jaringan.'
+        required: true
+        type: choice
+        options:
+          - '1'
+          - '2'
+          - '3'
+        default: '2'
+      buat_rilis:
+        description: 'Terbitkan APK sebagai GitHub Release di repo ini (bisa diunduh langsung dari HP, dan tidak memakai kuota Artifact yang sering penuh).'
+        required: true
+        type: boolean
+        default: true
+      builder_image:
+        description: 'Image Docker builder bootstrap. auto = cocokkan otomatis dengan NDK source (disarankan).'
+        required: true
+        type: choice
+        options:
+          - auto
+          - pull
+          - local
+        default: auto
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: termux-destian-dtp-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # 1.6.19: dua run 20 Des 2026 membangun bootstrap berjam-jam, lalu gagal di akhir karena secret tanda tangan kosong
+  # (terlihat sejak menit pertama tetapi build tetap jalan karena mode kebal error). Diperiksa SEKARANG, sebelum job
+  # mahal dimulai. Hanya NAMA secret yang kosong yang dicetak; nilainya tidak pernah ditampilkan.
+  periksa:
+    name: Cek secret tanda tangan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Secret tanda tangan harus ada
+        shell: bash
+        env:
+          KS_B64: ${{ secrets.DESTIAN_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.DESTIAN_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.DESTIAN_KEY_ALIAS }}
+        run: |
+          missing=()
+          [[ -n "$KS_B64" ]] || missing+=(DESTIAN_KEYSTORE_B64)
+          [[ -n "$KS_PASS" ]] || missing+=(DESTIAN_KEYSTORE_PASSWORD)
+          [[ -n "$KS_ALIAS" ]] || missing+=(DESTIAN_KEY_ALIAS)
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::Build dihentikan SEBELUM dimulai: secret belum ada di repo ini: ${missing[*]}. Tanpa ketiganya APK rilis tidak bisa ditandatangani, jadi membangun bootstrap berjam-jam hanya membuang waktu. Isi di Settings > Secrets and variables > Actions (tab Secrets, bukan Variables), lalu jalankan ulang. Kunci dibuat lewat alur kerja 6 di repo sinkron."
+            exit 1
+          fi
+          echo 'OK: tiga secret tanda tangan ada.'
+
+  # 1.6.19: paket wajib lengkap + arsitektur all dibangun PARALEL, satu job per arsitektur (4 runner sekaligus, masing-masing
+  # punya batas 6 jam sendiri) dan menghasilkan satu APK per arsitektur. Satu APK universal berisi empat bootstrap lengkap
+  # akan berukuran lebih dari 1 GB. Selain kombinasi itu, job tetap tunggal seperti sebelumnya (APK universal untuk all).
+  build-dtp-apk:
+    needs: periksa
+    outputs:
+      repo: ${{ steps.repo.outputs.ready }}
+    name: Bootstrap + APK TERMUX DTP (${{ matrix.arch }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.paket_wajib_lengkap && inputs.architectures == 'all' && inputs.reuse_bootstrap_run_id == '' && '["aarch64","arm","i686","x86_64"]' || format('["{0}"]', inputs.architectures)) }}
+    env:
+      TERMUX_APP_PACKAGE: com.destian.termux
+      TERMUX_ARCHITECTURES: ${{ matrix.arch }}
+      DTP_MATRIX: ${{ strategy.job-total > 1 && 'true' || 'false' }}
+      DTP_SUFFIX: ${{ strategy.job-total > 1 && format('-{0}', matrix.arch) || '' }}
+      TERMUX_PACKAGE_PROFILE: ${{ inputs.package_profile }}
+      TERMUX_EXTRA_PACKAGES: ${{ inputs.additional_packages }}
+      TERMUX_MANDATORY_PACKAGES: ${{ inputs.paket_wajib_lengkap && 'on' || 'core' }}
+      TERMUX_ANDROID10: ${{ inputs.android10 }}
+      TERMUX_DESTIAN_REPO_URL: ${{ vars.APT_REPO_URL }}
+      TERMUX_SKIP_UNNEEDED_SUBPACKAGES: ${{ inputs.skip_unneeded_subpackages }}
+      TERMUX_BUILD_ATTEMPTS: ${{ inputs.build_attempts }}
+      TERMUX_CONTINUE_ON_ERROR: ${{ inputs.continue_on_error }}
+      TERMUX_BUILDER_IMAGE_MODE: ${{ inputs.builder_image }}
+      TERMUX_PACKAGES_REPO: https://github.com/agnostic-apollo/termux-packages.git
+      TERMUX_PACKAGES_REF: infra-improvs
+      IN_REUSE_RUN_ID: ${{ inputs.reuse_bootstrap_run_id }}
+      GH_REPO: ${{ github.repository }}
+      # Sidik jari SHA-256 sertifikat tanda tangan milik pemilik (informasi publik, bukan rahasia).
+      # Dibaca dari variabel repo DESTIAN_CERT_SHA256 (ditulis alur kerja 6 saat kunci dibuat); cadangan: kunci destian-dtp (20 Des 2026).
+      DESTIAN_CERT_SHA256: ${{ vars.DESTIAN_CERT_SHA256 || '03:E4:42:37:AF:73:72:B6:62:ED:32:91:8A:1D:BC:1D:06:97:76:B2:FD:C0:81:9C:64:A9:3F:D3:D9:40:24:33' }}
+
+    steps:
+      # 1.6.8: batas waktu job dihitung dari awal (340 dari 360 menit; sisanya untuk menyusun dan mengunggah hasil). Tahap repo apt
+      # memakainya agar tidak memulai paket yang tidak akan sempat selesai dan memotong paket yang melewati batas, sehingga
+      # repo berisi paket yang SUDAH selesai, bukan hilang seluruhnya karena job dibatalkan.
+      - name: Set job time budget
+        shell: bash
+        run: echo "DTP_JOB_DEADLINE=$(( $(date +%s) + 340 * 60 ))" >> "$GITHUB_ENV"
+
+      - name: Checkout project
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      # 1.6.13: kit sering ikut ter-upload ke folder pembungkus (mis. "Termux-Destian-Induk-v1_6_11 (2)/termux-destian-induk/"),
+      # sehingga config/paket-wajib-inti.txt tidak ada di root dan build gagal di preflight (run 30). Langkah ini mencari kit
+      # bersarang, memakai yang versinya paling baru (atau satu-satunya yang lengkap) sebagai root, lalu membuang pembungkusnya
+      # dari pohon kerja supaya tidak ikut dipindai. Repo di GitHub tidak diubah: bersihkan dengan kirim-ke-github.sh.
+      # 1.6.15 (run 31): (a) tidak lagi berhenti lebih awal bila tidak ada kit bersarang, sehingga pemeriksaan akhir selalu jalan dan
+      # pesan error menyebut berkas kit yang hilang; (b) zip kit (Termux-Destian-Induk*.zip) yang ikut ter-upload ke repo diekstrak
+      # otomatis bila root belum lengkap (upload web GitHub dibatasi 100 berkas, jadi sering hanya sebagian yang masuk).
+      - name: Select kit folder (wrapper from upload)
+        id: kit
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          # 1.6.17 (BUG run 17, 20 Des 2026): dulu kit_ok mewajibkan config/paket-wajib-inti.txt. Upload web GitHub hanya membawa sebagian
+          # berkas, jadi repo kehilangan SATU berkas kecil itu, langkah ini langsung exit 1 dan menyeret 10 langkah lain ikut merah.
+          # Kini dipisah dua tingkat:
+          #   kit_min = syarat MUTLAK (tanpa tiga berkas ini build memang mustahil): VERSION, build-bootstrap.sh, dtp-app/gradlew.
+          #   kit_ok  = kit LENGKAP (kit_min + dua daftar paket wajib). Dipakai untuk memilih folder pembungkus/zip yang lebih utuh.
+          # Kit yang lolos kit_min tetapi kurang config tetap dipakai dengan PERINGATAN: build-bootstrap.sh memulihkan dua daftar itu
+          # dari salinan bawaannya (isi sama persis dengan config/, dijaga oleh scripts/validate-project.py).
+          kit_min() { [[ -f "$1/VERSION" && -f "$1/scripts/build-bootstrap.sh" && -f "$1/dtp-app/gradlew" ]]; }
+          kit_ok() { kit_min "$1" && [[ -f "$1/config/paket-wajib-inti.txt" && -f "$1/config/paket-wajib.txt" ]]; }
+          kit_missing() { local f; for f in VERSION scripts/build-bootstrap.sh config/paket-wajib-inti.txt config/paket-wajib.txt dtp-app/gradlew; do [[ -f "$1/$f" ]] || printf '%s ' "$f"; done; }
+          mapfile -t found < <(find . -mindepth 3 -maxdepth 6 \( -path ./.git -o -path ./dtp-app -o -path ./app-generator \) -prune -o -type f -path '*/scripts/build-bootstrap.sh' -print | sed 's#/scripts/build-bootstrap.sh$##' | sort)
+          best=''; best_ver=''
+          for d in "${found[@]}"; do
+            kit_ok "$d" || continue
+            v="$(tr -d '[:space:]' < "$d/VERSION")"
+            if [[ -z "$best" || "$(printf '%s\n%s\n' "$best_ver" "$v" | sort -V | tail -n1)" == "$v" ]]; then best="$d"; best_ver="$v"; fi
+          done
+          root_ver="$(tr -d '[:space:]' < VERSION 2>/dev/null || true)"
+          if [[ -n "$best" ]]; then
+            if ! kit_ok . || [[ "$(printf '%s\n%s\n' "${root_ver:-0}" "$best_ver" | sort -V | tail -n1)" == "$best_ver" && "$best_ver" != "$root_ver" ]]; then
+              echo "::warning::Kit $best_ver ada di folder pembungkus '$best' (root: ${root_ver:-tidak ada}). Dipakai sebagai root untuk build ini. Perbaiki repo dengan: bash kirim-ke-github.sh (menghapus folder pembungkus)."
+              cp -a "$best"/. .
+            fi
+          fi
+          for d in "${found[@]}"; do
+            top="${d#./}"; top="${top%%/*}"
+            case "$top" in ''|.|.github|.git|scripts|config|docs|tests|dtp-app|app-generator|diagnosis) continue ;; esac
+            echo "::warning::Folder pembungkus '$top' dibuang dari pohon kerja build ini (masih ada di repo)."
+            rm -rf -- "./$top"
+          done
+          if ! kit_ok .; then
+            mapfile -t zips < <(find . -maxdepth 3 -type f -iname 'Termux-Destian-Induk*.zip' -not -path './.git/*' | sort -V)
+            for (( i=${#zips[@]}-1; i>=0; i-- )); do
+              z="${zips[$i]}"; tmp="$(mktemp -d)"
+              if unzip -q -o "$z" -d "$tmp" 2>/dev/null; then
+                cand="$(find "$tmp" -maxdepth 4 -type f -path '*/scripts/build-bootstrap.sh' -print | sed 's#/scripts/build-bootstrap.sh$##' | head -n1)"
+                if [[ -n "$cand" ]] && kit_ok "$cand"; then
+                  echo "::warning::Root repo tidak lengkap (kurang: $(kit_missing .)). Memakai kit $(tr -d '[:space:]' < "$cand/VERSION") dari zip '$z' untuk build ini. Perbaiki repo dengan: bash kirim-ke-github.sh."
+                  cp -a "$cand"/. .
+                  rm -rf "$tmp"
+                  break
+                fi
+              fi
+              rm -rf "$tmp"
+            done
+            while IFS= read -r z; do rm -f -- "$z"; done < <(find . -maxdepth 3 -type f -iname 'Termux-Destian-Induk*.zip' -not -path './.git/*')
+          fi
+          if ! kit_min .; then
+            echo "::error::Kit tidak ditemukan di root repo, folder pembungkus, maupun zip. Berkas kit yang tidak ada di root: $(kit_missing .)— biasanya upload ke GitHub hanya membawa sebagian berkas (web GitHub membatasi 100 berkas per upload). Perbaikan: dari folder kit di Termux/Cloud Shell jalankan 'bash kirim-ke-github.sh'."
+            exit 1
+          fi
+          # 1.6.17: kit_min lolos tetapi config kurang = jangan matikan build; cukup beri peringatan yang terlihat di ringkasan run.
+          if ! kit_ok .; then
+            echo "::warning::Root repo kurang berkas: $(kit_missing .). Build TETAP lanjut: build-bootstrap.sh memakai daftar paket wajib bawaan skrip (isinya sama dengan config/). Perbaiki repo dengan: bash kirim-ke-github.sh."
+          fi
+
+      - name: Remove stale files
+        id: prune
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/diag"
+          # 1.5.3: berkas yang sudah dihapus dari kit bisa masih ada di repo (push hanya menimpa berkas). Dihapus dari
+          # pohon kerja ini sebelum apa pun dibangun (run 13: AnimasiLatarView.java menggagalkan kompilasi Java).
+          bash scripts/prune-removed-files.sh 2>&1 | tee "$RUNNER_TEMP/diag/prune.log"
+
+      - name: Check runner and configuration
+        id: preflight
+        continue-on-error: true
+        shell: bash
+        # 1.6.17: secret tanda tangan ikut dicek di sini (hanya dicek kosong/tidaknya, nilainya tidak pernah dicetak).
+        env:
+          KS_B64: ${{ secrets.DESTIAN_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.DESTIAN_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.DESTIAN_KEY_ALIAS }}
+        run: |
+          # 1.6.16: tanpa set -e. Tiap pemeriksaan berdiri sendiri dan semua masalah dilaporkan sekaligus (bukan hanya yang pertama).
+          set -uo pipefail
+          mkdir -p "$RUNNER_TEMP/diag"
+          {
+            rc=0
+            bad() { echo "[ERROR] $*" >&2; rc=1; }
+            bash --version | head -n 1 || bad 'bash tidak bisa dijalankan.'
+            git --version || bad 'git tidak ada di runner.'
+            python3 --version || bad 'python3 tidak ada di runner.'
+            java -version 2>&1 | head -n 1 || true
+            df -h . || true
+            if [[ -n "$IN_REUSE_RUN_ID" ]]; then
+              [[ "$IN_REUSE_RUN_ID" =~ ^[0-9]{1,20}$ ]] || bad 'reuse_bootstrap_run_id harus berupa angka (ID run, bukan nomor run).'
+              echo "Mode: pakai ulang bootstrap dari run $IN_REUSE_RUN_ID"
+            else
+              docker --version || bad 'docker tidak ada di runner.'
+              docker info >/dev/null || bad 'docker tidak bisa dihubungi (docker info gagal).'
+              bash scripts/build-bootstrap.sh --validate-only || bad "scripts/build-bootstrap.sh --validate-only gagal (kode $?). Lihat baris [ERROR] di atas."
+            fi
+            [[ -f dtp-app/gradlew ]] || bad 'dtp-app/gradlew tidak ada.'
+            [[ -f dtp-app/app/build.gradle ]] || bad 'dtp-app/app/build.gradle tidak ada.'
+            # 1.6.17 (BUG run 17): secret tanda tangan kosong baru ketahuan di langkah ke-16 ("Prepare signing keystore"), lalu Gradle
+            # assembleRelease gagal (build.gradle baris 48) dan tiga verifikasi APK ikut merah. Dilaporkan di AWAL supaya langsung terlihat.
+            ks_missing=''
+            [[ -n "${KS_B64:-}" ]] || ks_missing+='DESTIAN_KEYSTORE_B64 '
+            [[ -n "${KS_PASS:-}" ]] || ks_missing+='DESTIAN_KEYSTORE_PASSWORD '
+            [[ -n "${KS_ALIAS:-}" ]] || ks_missing+='DESTIAN_KEY_ALIAS '
+            if [[ -n "$ks_missing" ]]; then
+              bad "Secret tanda tangan belum ada di repo $GITHUB_REPOSITORY: ${ks_missing% }. APK rilis TIDAK bisa jadi sampai ketiganya ada di Settings > Secrets and variables > Actions milik repo INI (secret di repo sinkron tidak terbawa ke sini)."
+            else
+              echo 'Secret tanda tangan lengkap (3 dari 3).'
+            fi
+            exit "$rc"
+          } 2>&1 | tee "$RUNNER_TEMP/diag/preflight.log"
+          exit "${PIPESTATUS[0]}"
+
+      # v1.6.3: cache bootstrap otomatis. Bug yang ditutup: setiap run membangun ulang bootstrap dari nol (puluhan menit)
+      # walaupun hanya kode aplikasi yang berubah, kecuali pemilik mengisi ID run lama secara manual.
+      # Kunci memuat semua yang menentukan hasil bootstrap; bila salah satu berubah, dibangun ulang dari source.
+      - name: Compute bootstrap cache key
+        id: cachekey
+        continue-on-error: true
+        if: inputs.reuse_bootstrap_run_id == ''
+        shell: bash
+        env:
+          KIT_HASH: ${{ hashFiles('scripts/build-bootstrap.sh', 'scripts/build-apt-repo.sh', 'scripts/make-apt-repo.py', 'scripts/patch-destian-upstream.py', 'scripts/progress-container.sh', 'scripts/source_mirrors.py', 'scripts/source_url_overrides.py', 'scripts/recipe_patches.py', 'scripts/skip_package.py', 'config/package-profiles/*', 'config/paket-wajib-inti.txt', 'config/paket-wajib.txt', 'config/source-*.txt', 'config/recipe-patches.txt') }}
+          IN_BUILDER_IMAGE: ${{ inputs.builder_image }}
+          IN_SKIP: ${{ inputs.skip_unneeded_subpackages }}
+          IN_APT_URL: ${{ vars.APT_REPO_URL }}
+        run: |
+          set -Eeuo pipefail
+          upstream="$(git ls-remote "$TERMUX_PACKAGES_REPO" "refs/heads/$TERMUX_PACKAGES_REF" "refs/tags/$TERMUX_PACKAGES_REF" | head -n 1 | cut -f1 || true)"
+          if [[ -z "$upstream" ]]; then
+            echo '::warning::Commit upstream tidak terbaca; cache tidak dipakai pada run ini.'
+            upstream="tak-terbaca-$GITHUB_RUN_ID"
+          fi
+          hash="$(printf '%s\n' "$TERMUX_ARCHITECTURES" "$TERMUX_PACKAGE_PROFILE" "$TERMUX_EXTRA_PACKAGES" "$TERMUX_MANDATORY_PACKAGES" "$TERMUX_ANDROID10" \
+            "$IN_SKIP" "$IN_BUILDER_IMAGE" "$IN_APT_URL" "$GITHUB_REPOSITORY" "$TERMUX_APP_PACKAGE" "$upstream" "$KIT_HASH" | sha256sum | cut -c1-32)"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          echo "Kunci cache: $hash (upstream $upstream)"
+
+      - name: Restore cached bootstrap
+        id: bootcache
+        continue-on-error: true
+        if: inputs.reuse_bootstrap_run_id == '' && !inputs.rebuild_bootstrap
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            dist/bootstrap-*.zip
+            dist/SHA256SUMS
+            dist/build-info.json
+          key: dtp-boot-${{ steps.cachekey.outputs.hash }}-${{ github.run_id }}
+          restore-keys: dtp-boot-${{ steps.cachekey.outputs.hash }}-
+
+      # 1.6.19: paket yang sudah selesai di run sebelumnya (dibangun sampai habis waktu atau gagal) dipulihkan, jadi run ulang
+      # hanya membangun SISANYA. Kunci memuat arsitektur dan commit upstream, sehingga progres lama tidak pernah dipakai
+      # untuk versi source yang berbeda.
+      - name: Restore build progress
+        id: progrestore
+        continue-on-error: true
+        if: inputs.reuse_bootstrap_run_id == '' && steps.bootcache.outputs.cache-matched-key == '' && steps.cachekey.outcome == 'success'
+        uses: actions/cache/restore@v6
+        with:
+          path: .progress
+          key: dtp-prog-${{ steps.cachekey.outputs.hash }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: dtp-prog-${{ steps.cachekey.outputs.hash }}-
+
+      - name: Build bootstrap archives
+        id: bootstrap
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHED_KEY: ${{ steps.bootcache.outputs.cache-matched-key }}
+          TERMUX_REPO_PHASE: later
+          TERMUX_PROGRESS_DIR: ${{ github.workspace }}/.progress
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/diag" dist
+          if [[ -n "$IN_REUSE_RUN_ID" ]]; then
+            echo "Mengambil bootstrap dari run $IN_REUSE_RUN_ID" | tee "$RUNNER_TEMP/diag/script-output.log"
+            gh run download "$IN_REUSE_RUN_ID" --name dtp-bootstrap --dir dist 2>&1 | tee -a "$RUNNER_TEMP/diag/script-output.log"
+            expected="$TERMUX_ARCHITECTURES"
+            if [[ "$expected" == 'all' ]]; then expected='aarch64,arm,i686,x86_64'; fi
+            EXPECTED_ARCHES="$expected" EXPECT_7ZIP=false EXPECTED_APP_PACKAGE="$TERMUX_APP_PACKAGE" bash scripts/verify-bootstrap.sh dist 2>&1 | tee -a "$RUNNER_TEMP/diag/script-output.log"
+          elif [[ -n "$CACHED_KEY" ]]; then
+            echo "Memakai bootstrap dari cache: $CACHED_KEY (tidak dibangun ulang)" | tee "$RUNNER_TEMP/diag/script-output.log"
+            expected="$TERMUX_ARCHITECTURES"
+            if [[ "$expected" == 'all' ]]; then expected='aarch64,arm,i686,x86_64'; fi
+            (cd dist && sha256sum -c SHA256SUMS) 2>&1 | tee -a "$RUNNER_TEMP/diag/script-output.log"
+            EXPECTED_ARCHES="$expected" EXPECT_7ZIP=false EXPECTED_APP_PACKAGE="$TERMUX_APP_PACKAGE" bash scripts/verify-bootstrap.sh dist 2>&1 | tee -a "$RUNNER_TEMP/diag/script-output.log"
+          else
+            bash scripts/build-bootstrap.sh 2>&1 | tee "$RUNNER_TEMP/diag/script-output.log"
+          fi
+
+      - name: Save build progress
+        id: progsave
+        continue-on-error: true
+        if: ${{ always() && inputs.reuse_bootstrap_run_id == '' && steps.bootcache.outputs.cache-matched-key == '' && steps.cachekey.outcome == 'success' && steps.bootstrap.outcome == 'failure' && hashFiles('.progress/built-packages/*') != '' }}
+        uses: actions/cache/save@v6
+        with:
+          path: .progress
+          key: dtp-prog-${{ steps.cachekey.outputs.hash }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Check bootstrap belongs to com.destian.termux
+        id: prefixcheck
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          info = pathlib.Path("dist/build-info.json")
+          if not info.is_file():
+              print("[ERROR] dist/build-info.json tidak ada; asal bootstrap tidak bisa dipastikan.", file=sys.stderr)
+              sys.exit(1)
+          data = json.loads(info.read_text(encoding="utf-8"))
+          app_id = data.get("application_id")
+          if app_id != "com.destian.termux":
+              print(f"[ERROR] Bootstrap dibuat untuk '{app_id}', bukan com.destian.termux.", file=sys.stderr)
+              sys.exit(1)
+          print("OK: bootstrap dibuat untuk com.destian.termux, prefix", data.get("termux_prefix"))
+          PY
+
+      # Disimpan SEKARANG, bukan di akhir: bila Gradle gagal, run berikutnya tetap tidak membangun ulang bootstrap.
+      - name: Save bootstrap to cache
+        id: bootsave
+        continue-on-error: true
+        if: inputs.reuse_bootstrap_run_id == '' && steps.bootcache.outputs.cache-matched-key == '' && steps.cachekey.outcome == 'success' && steps.bootstrap.outcome == 'success' && steps.prefixcheck.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            dist/bootstrap-*.zip
+            dist/SHA256SUMS
+            dist/build-info.json
+          key: dtp-boot-${{ steps.cachekey.outputs.hash }}-${{ github.run_id }}
+
+      - name: Upload bootstrap for reuse
+        id: upboot
+        if: ${{ !cancelled() && inputs.reuse_bootstrap_run_id == '' && steps.bootstrap.outcome == 'success' && steps.prefixcheck.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: dtp-bootstrap${{ env.DTP_SUFFIX }}
+          path: dist/
+          if-no-files-found: warn
+          # Isinya sudah berupa .zip terkompresi; mengompres ulang hanya membuang waktu. Isi berkas tidak berubah.
+          compression-level: 0
+          retention-days: 30
+
+      - name: Place bootstrap into app source
+        id: place
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          arch_in="$TERMUX_ARCHITECTURES"
+          if [[ "$arch_in" == 'all' ]]; then arch_in='aarch64,arm,i686,x86_64'; fi
+          IFS=',' read -r -a archs <<< "$arch_in"
+          # 1.6.16: semua arsitektur diperiksa dulu; yang hilang dilaporkan sekaligus, baru langkah ini gagal.
+          missing=0
+          mkdir -p dtp-app/app/src/main/cpp
+          for arch in "${archs[@]}"; do
+            if [[ -s "dist/bootstrap-$arch.zip" ]]; then
+              cp -f "dist/bootstrap-$arch.zip" "dtp-app/app/src/main/cpp/bootstrap-$arch.zip"
+              ls -l "dtp-app/app/src/main/cpp/bootstrap-$arch.zip"
+            else
+              echo "[ERROR] dist/bootstrap-$arch.zip tidak ada atau kosong." >&2
+              missing=$((missing + 1))
+            fi
+          done
+          (( missing == 0 )) || { echo "[ERROR] $missing bootstrap arsitektur hilang; APK tidak akan lengkap." >&2; exit 1; }
+
+      - name: Prepare Android SDK and NDK
+        id: sdk
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/diag"
+          # 1.3.9: SDK bawaan runner bisa sudah dihapus oleh scripts/build-bootstrap.sh (free_runner_space) saat disk sempit.
+          # Skrip ini memasang SDK/NDK sendiri bila perlu, lalu mengekspor ANDROID_HOME untuk langkah Gradle.
+          bash scripts/prepare-android-sdk.sh 2>&1 | tee "$RUNNER_TEMP/diag/sdk.log"
+
+      - name: Cache Gradle
+        id: gradlecache
+        continue-on-error: true
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.gradle/native
+          key: gradle-${{ runner.os }}-${{ hashFiles('dtp-app/**/*.gradle', 'dtp-app/gradle.properties', 'dtp-app/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Prepare signing keystore
+        id: signing
+        continue-on-error: true
+        shell: bash
+        env:
+          KS_B64: ${{ secrets.DESTIAN_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.DESTIAN_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.DESTIAN_KEY_ALIAS }}
+          KS_KEY_PASS: ${{ secrets.DESTIAN_KEY_PASSWORD }}
+        run: |
+          set -Eeuo pipefail
+          if [[ -z "$KS_B64" || -z "$KS_PASS" || -z "$KS_ALIAS" ]]; then
+            echo '::error::Secret keystore belum lengkap (DESTIAN_KEYSTORE_B64, DESTIAN_KEYSTORE_PASSWORD, DESTIAN_KEY_ALIAS). Build RILIS wajib ditandatangani kunci Anda. Buat kunci lewat alur kerja "6 - Bikin Tanda Tangan" (ada di repo sinkron, BUKAN di repo ini: repo ini hanya boleh punya 1 workflow), lalu pastikan ketiga secret itu benar-benar muncul di Settings > Secrets and variables > Actions milik repo ini, lalu ulangi build.' >&2
+            echo 'own_key=false' >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          ks="$RUNNER_TEMP/destian-release.jks"
+          printf '%s' "$KS_B64" | tr -d '[:space:]' | base64 -d > "$ks"
+          test -s "$ks"
+          # Kata sandi kunci sama dengan kata sandi keystore bila DESTIAN_KEY_PASSWORD tidak diisi.
+          {
+            echo "TERMUX_KEYSTORE_FILE=$ks"
+            echo "TERMUX_KEY_ALIAS=$KS_ALIAS"
+            echo 'TERMUX_DEBUG_SIGN_WITH_OWN_KEY=1'
+          } >> "$GITHUB_ENV"
+          echo 'own_key=true' >> "$GITHUB_OUTPUT"
+          echo "Keystore terpasang di runner (alias: $KS_ALIAS)."
+
+      - name: Build APK with Gradle
+        id: gradle
+        continue-on-error: true
+        env:
+          TERMUX_KEYSTORE_PASSWORD: ${{ secrets.DESTIAN_KEYSTORE_PASSWORD }}
+          TERMUX_KEY_PASSWORD: ${{ secrets.DESTIAN_KEY_PASSWORD != '' && secrets.DESTIAN_KEY_PASSWORD || secrets.DESTIAN_KEYSTORE_PASSWORD }}
+        shell: bash
+        working-directory: dtp-app
+        run: |
+          set -Eeuo pipefail
+          case "$TERMUX_ARCHITECTURES" in
+            aarch64) abi='arm64-v8a' ;;
+            arm) abi='armeabi-v7a' ;;
+            i686) abi='x86' ;;
+            x86_64) abi='x86_64' ;;
+            all) abi='all' ;;
+            *) echo "Arsitektur tidak dikenal: $TERMUX_ARCHITECTURES" >&2; exit 1 ;;
+          esac
+          export TERMUX_ABI="$abi"
+          export TERMUX_PACKAGE_VARIANT='apt-android-7'
+          # Satu APK universal (tanpa split per ABI) dan ditandatangani kunci milik sendiri (build rilis).
+          export TERMUX_SPLIT_APKS_FOR_RELEASE_BUILDS=0
+          chmod +x gradlew
+          if ! ./gradlew --no-daemon --build-cache --parallel --stacktrace assembleRelease 2>&1 | tee "$RUNNER_TEMP/diag/gradle.log"; then
+            echo '::warning::Build rilis dengan R8 (minify) gagal. Mengulang tanpa minify (TERMUX_MINIFY=0) supaya APK rilis tetap jadi.'
+            export TERMUX_MINIFY=0
+            ./gradlew --no-daemon --build-cache --parallel --stacktrace assembleRelease 2>&1 | tee -a "$RUNNER_TEMP/diag/gradle.log"
+          fi
+
+      - name: Verify APK embeds the built bootstrap
+        id: apkcheck
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          # 1.6.1: periksa ISI APK, bukan hanya keberhasilan Gradle. Pada kit 1.6.0 Gradle "hijau" tetapi menimpa bootstrap
+          # buatan sendiri dengan bootstrap resmi com.termux (prefix salah), sehingga app gagal jalan:
+          # exec(".../usr/bin/login"): No such file or directory. Bila isi APK tidak sama dengan dist/bootstrap-<arch>.zip,
+          # langkah ini gagal dan APK tidak dikumpulkan.
+          python3 scripts/verify-apk-bootstrap.py \
+            --apk-dir dtp-app/app/build/outputs/apk/release --dist dist \
+            --id com.destian.termux --arches "$TERMUX_ARCHITECTURES" 2>&1 | tee "$RUNNER_TEMP/diag/apk-bootstrap.log"
+
+      - name: Verify APK signature
+        id: verify
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          apksigner="$(ls -1 "${ANDROID_HOME:-/nonexistent}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          [[ -x "$apksigner" ]] || { echo '[ERROR] apksigner tidak ditemukan di ANDROID_HOME/build-tools.' >&2; exit 1; }
+          want="$(printf '%s' "$DESTIAN_CERT_SHA256" | tr -d ':' | tr 'A-F' 'a-f')"
+          found=0
+          while IFS= read -r apk; do
+            found=1
+            got="$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1 | tr 'A-F' 'a-f')"
+            echo "$(basename "$apk"): $got"
+            if [[ "$got" != "$want" ]]; then
+              echo "[ERROR] Sidik jari tanda tangan APK tidak cocok. Diharapkan $want" >&2
+              echo '[ERROR] Periksa secret DESTIAN_KEYSTORE_B64 (harus base64 dari destian-release.jks yang benar).' >&2
+              exit 1
+            fi
+            # Android 7+ (minSdk 24) memakai tanda tangan v2/v3; apksigner verify gagal bila tidak ada tanda tangan valid.
+          done < <(find dtp-app/app/build/outputs/apk/release -maxdepth 1 -name '*.apk')
+          [[ "$found" == 1 ]] || { echo '[ERROR] APK tidak ditemukan untuk diverifikasi.' >&2; exit 1; }
+          echo 'OK: APK ditandatangani dengan sertifikat milik Anda (SHA-256 cocok).'
+
+      - name: Verify APK is universal and supports Android 7+
+        id: universal
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          aapt2="$(ls -1 "${ANDROID_HOME:-/nonexistent}"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
+          [[ -x "$aapt2" ]] || { echo '::warning::aapt2 tidak ditemukan; pemeriksaan minSdk dan ABI dilewati.'; exit 0; }
+          case "$TERMUX_ARCHITECTURES" in
+            all) want='armeabi-v7a arm64-v8a x86 x86_64' ;;
+            aarch64) want='arm64-v8a' ;; arm) want='armeabi-v7a' ;; i686) want='x86' ;; x86_64) want='x86_64' ;;
+          esac
+          bad=0; found=0
+          while IFS= read -r apk; do
+            found=1
+            info="$("$aapt2" dump badging "$apk")"
+            min="$(printf '%s\n' "$info" | sed -n "s/^sdkVersion:'\([0-9]*\)'.*/\1/p" | head -n 1)"
+            echo "$(basename "$apk"): minSdk=$min"
+            [[ "$min" == 24 ]] || { echo "[ERROR] minSdk APK = $min, seharusnya 24 (Android 7.0)." >&2; bad=1; }
+            native="$(printf '%s\n' "$info" | sed -n "s/^native-code: //p" | head -n 1)"
+            for a in $want; do
+              printf '%s' "$native" | grep -q "'$a'" || { echo "[ERROR] ABI $a tidak ada di APK (native-code: $native)." >&2; bad=1; }
+            done
+            echo "  ABI: $native"
+          done < <(find dtp-app/app/build/outputs/apk/release -maxdepth 1 -name '*.apk')
+          [[ "$found" == 1 ]] || { echo '[ERROR] APK tidak ditemukan untuk diperiksa.' >&2; exit 1; }
+          (( bad == 0 )) || exit 1
+          echo 'OK: APK minSdk 24 (Android 7.0+) dan memuat semua ABI yang diminta.'
+
+      - name: Collect APK and results
+        id: collect
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p apk-out
+          find dtp-app/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -exec cp -f {} apk-out/ \;
+          compgen -G 'apk-out/*.apk' >/dev/null || { echo '[ERROR] APK tidak ditemukan setelah build Gradle.' >&2; exit 1; }
+          # 1.6.19: build satu arsitektur menamai APK "..._universal.apk" (tidak ada split ABI). Empat build paralel akan
+          # bertabrakan nama di Release, jadi nama diganti dengan arsitekturnya.
+          if [[ "$TERMUX_ARCHITECTURES" != 'all' ]]; then
+            for f in apk-out/*_universal.apk; do
+              [[ -e "$f" ]] || continue
+              mv -f "$f" "${f%_universal.apk}_${TERMUX_ARCHITECTURES}.apk"
+            done
+          fi
+          sed -n 's/^ *versionName "\([^"]*\)".*/\1/p' dtp-app/app/build.gradle | head -n 1 > apk-out/VERSI.txt
+          cp -f dist/build-info.json dist/SHA256SUMS apk-out/ 2>/dev/null || true
+          (cd apk-out && sha256sum ./*.apk > APK-SHA256SUMS)
+          ls -l apk-out
+
+      # 1.6.16 (mode kebal error): semua langkah inti memakai continue-on-error supaya SATU run mengumpulkan error sebanyak mungkin
+      # (bukan berhenti di error pertama). Akibatnya success() selalu true, jadi keberhasilan yang SEBENARNYA dihitung di sini dari
+      # outcome tiap langkah. Penerbitan APK (cabang apk, Release) dan simpan cache hanya jalan bila tidak ada langkah yang gagal,
+      # dan langkah terakhir menggagalkan job supaya run tidak tampil hijau palsu.
+      - name: Evaluate step results
+        id: gate
+        if: always()
+        shell: bash
+        env:
+          R_KIT: ${{ steps.kit.outcome }}
+          R_PRUNE: ${{ steps.prune.outcome }}
+          R_PREFLIGHT: ${{ steps.preflight.outcome }}
+          R_CACHEKEY: ${{ steps.cachekey.outcome }}
+          R_BOOTCACHE: ${{ steps.bootcache.outcome }}
+          R_BOOTSTRAP: ${{ steps.bootstrap.outcome }}
+          R_PREFIX: ${{ steps.prefixcheck.outcome }}
+          R_BOOTSAVE: ${{ steps.bootsave.outcome }}
+          R_PLACE: ${{ steps.place.outcome }}
+          R_SDK: ${{ steps.sdk.outcome }}
+          R_GRADLECACHE: ${{ steps.gradlecache.outcome }}
+          R_SIGNING: ${{ steps.signing.outcome }}
+          R_GRADLE: ${{ steps.gradle.outcome }}
+          R_APKCHECK: ${{ steps.apkcheck.outcome }}
+          R_VERIFY: ${{ steps.verify.outcome }}
+          R_UNIVERSAL: ${{ steps.universal.outcome }}
+          R_COLLECT: ${{ steps.collect.outcome }}
+        run: |
+          set -u
+          mkdir -p "$RUNNER_TEMP/diag"
+          failed=()
+          check() { if [[ "$2" == 'failure' || "$2" == 'cancelled' ]]; then failed+=("$1"); fi; }
+          check 'Select kit folder' "$R_KIT"
+          check 'Remove stale files' "$R_PRUNE"
+          check 'Check runner and configuration' "$R_PREFLIGHT"
+          check 'Compute bootstrap cache key' "$R_CACHEKEY"
+          check 'Restore cached bootstrap' "$R_BOOTCACHE"
+          check 'Build bootstrap archives' "$R_BOOTSTRAP"
+          check 'Check bootstrap belongs to com.destian.termux' "$R_PREFIX"
+          check 'Save bootstrap to cache' "$R_BOOTSAVE"
+          check 'Place bootstrap into app source' "$R_PLACE"
+          check 'Prepare Android SDK and NDK' "$R_SDK"
+          check 'Cache Gradle' "$R_GRADLECACHE"
+          check 'Prepare signing keystore' "$R_SIGNING"
+          check 'Build APK with Gradle' "$R_GRADLE"
+          check 'Verify APK embeds the built bootstrap' "$R_APKCHECK"
+          check 'Verify APK signature' "$R_VERIFY"
+          check 'Verify APK is universal and supports Android 7+' "$R_UNIVERSAL"
+          check 'Collect APK and results' "$R_COLLECT"
+          if (( ${#failed[@]} == 0 )); then
+            { echo 'ok=true'; echo 'status=success'; echo 'failed='; } >> "$GITHUB_OUTPUT"
+            echo 'Semua langkah inti berhasil.'
+          else
+            joined="$(printf '%s; ' "${failed[@]}")"; joined="${joined%; }"
+            { echo 'ok=false'; echo 'status=failure'; echo "failed=$joined"; } >> "$GITHUB_OUTPUT"
+            printf '%s\n' "${failed[@]}" > "$RUNNER_TEMP/diag/failed-steps.txt"
+            echo "::warning::Mode kebal error: ${#failed[@]} langkah gagal, tetapi semua langkah tetap dijalankan agar error terkumpul maksimal: $joined"
+          fi
+
+      # 1.6.19 (mode paralel): APK tiap arsitektur dititipkan lewat cache (kuota Artifact sering penuh) ke job "terbitkan".
+      - name: Keep APK for the publish job
+        id: apkcache
+        continue-on-error: true
+        if: ${{ !cancelled() && env.DTP_MATRIX == 'true' && steps.gate.outputs.ok == 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: apk-out
+          key: dtp-apk-${{ github.run_id }}-${{ matrix.arch }}-${{ github.run_attempt }}
+
+      # 1.6.14: APK terbaru SELALU ditaruh di cabang "apk" (tidak memakai kuota Artifact). Cabang dibuat ulang dari commit yatim
+      # tiap build, jadi APK sebelumnya terhapus total (termasuk dari riwayat). Cabang utama tidak disentuh.
+      - name: Publish latest APK to branch apk
+        id: apkbranch
+        if: ${{ !cancelled() && env.DTP_MATRIX != 'true' && steps.gate.outputs.ok == 'true' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          bash scripts/publish-apk-branch.sh --dir apk-out --branch apk | tee "$RUNNER_TEMP/apkbranch.log"
+          # APK > 100 MB tidak bisa masuk git; skrip melewati dengan pesan [LEWATI] dan tautan cabang tidak ditampilkan.
+          if grep -q '^\[LEWATI\]' "$RUNNER_TEMP/apkbranch.log"; then
+            echo '::warning::APK terlalu besar untuk cabang apk (batas 100 MB per berkas di git). Unduh dari GitHub Release.'
+          else
+            echo "url=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/apk" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Rilis GitHub: tidak memakai kuota Artifact (yang bisa penuh), dan APK bisa diunduh langsung dari HP.
+      - name: Publish GitHub Release
+        id: release
+        if: ${{ !cancelled() && env.DTP_MATRIX != 'true' && steps.gate.outputs.ok == 'true' && inputs.buat_rilis }}
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          ver="$(sed -n 's/^ *versionName "\([^"]*\)".*/\1/p' dtp-app/app/build.gradle | head -n 1)"
+          [[ -n "$ver" ]] || ver='0'
+          tag="v${ver}-build${GITHUB_RUN_NUMBER}"
+          {
+            echo "TERMUX DTP ${ver} (build ${GITHUB_RUN_NUMBER}), APK RILIS universal."
+            echo
+            echo '- Application ID: `com.destian.termux`'
+            echo '- Android 7.0 sampai 16 (API 24 ke atas), arsitektur: `'"$TERMUX_ARCHITECTURES"'`'
+            echo '- Ditandatangani kunci milik pemilik. SHA-256 sertifikat: `'"$DESTIAN_CERT_SHA256"'`'
+            echo '- Bila sebelumnya terpasang APK dengan tanda tangan lain, uninstal dulu (data Termux lama ikut hilang).'
+          } > "$RUNNER_TEMP/rilis.md"
+          # APK sebelumnya dihapus total: semua rilis lama beserta tag-nya dibuang sebelum yang baru dibuat.
+          while IFS= read -r old_tag; do
+            [[ -n "$old_tag" ]] || continue
+            gh release delete "$old_tag" --cleanup-tag --yes || echo "::warning::Gagal menghapus rilis lama $old_tag"
+          done < <(gh release list --limit 500 --json tagName --jq '.[].tagName')
+          gh release create "$tag" apk-out/*.apk apk-out/APK-SHA256SUMS \
+            --target "$GITHUB_SHA" --title "TERMUX DTP ${ver} (build ${GITHUB_RUN_NUMBER})" \
+            --notes-file "$RUNNER_TEMP/rilis.md"
+          echo "url=$(gh release view "$tag" --json url --jq .url)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK
+        id: upapk
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: termux-dtp-apk-${{ github.run_number }}${{ env.DTP_SUFFIX }}
+          path: apk-out/
+          if-no-files-found: warn
+          # APK sudah berupa ZIP terkompresi; mengompres ulang hanya membuang waktu. Isi berkas tidak berubah.
+          compression-level: 0
+          retention-days: 30
+
+      # ---- Mulai di sini APK sudah bisa diunduh dari halaman run, walaupun run masih berjalan ----
+      - name: Build apt repo packages
+        id: aptrepo
+        # !cancelled(): repo apt tetap dibangun walaupun Gradle gagal, seperti urutan lama.
+        if: ${{ !cancelled() && env.DTP_MATRIX != 'true' && steps.bootstrap.outcome == 'success' && inputs.reuse_bootstrap_run_id == '' && steps.bootcache.outputs.cache-matched-key == '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          # Hasil Gradle sudah disalin ke apk-out/; folder build dibuang untuk menambah ruang disk.
+          rm -rf dtp-app/app/build dtp-app/app/.cxx
+          bash scripts/build-apt-repo.sh
+
+      - name: Save apt repo to cache
+        continue-on-error: true
+        if: ${{ !cancelled() && steps.aptrepo.outputs.complete == 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: apt-repo-out
+          key: dtp-apt-${{ steps.cachekey.outputs.hash }}-${{ github.run_id }}
+
+      - name: Restore cached apt repo
+        id: aptcache
+        continue-on-error: true
+        if: ${{ !cancelled() && env.DTP_MATRIX != 'true' && steps.bootcache.outputs.cache-matched-key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: apt-repo-out
+          key: dtp-apt-${{ steps.cachekey.outputs.hash }}-${{ github.run_id }}
+          restore-keys: dtp-apt-${{ steps.cachekey.outputs.hash }}-
+
+      - name: Warn when apt repo cache is missing
+        continue-on-error: true
+        if: ${{ !cancelled() && env.DTP_MATRIX != 'true' && steps.bootcache.outputs.cache-matched-key != '' && steps.aptcache.outputs.cache-matched-key == '' }}
+        run: echo '::warning::Repo apt tidak ada di cache, jadi Pages tidak diterbitkan ulang. Bila pkg install bermasalah, jalankan sekali dengan rebuild_bootstrap aktif.'
+
+      - name: Diagnose build (Destian Doctor)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          logs=()
+          for f in "$RUNNER_TEMP/diag/preflight.log" "$RUNNER_TEMP/diag/script-output.log" "$RUNNER_TEMP/diag/sdk.log" "$RUNNER_TEMP/diag/gradle.log" "$RUNNER_TEMP/diag/apk-bootstrap.log" dist/image-build.log dist/clean.log dist/validation.log; do
+            if [[ -s "$f" ]]; then logs+=("$f"); fi
+          done
+          scan_flag=()
+          real_status='${{ steps.gate.outputs.status }}'; real_status="${real_status:-failure}"
+          if [[ "$real_status" != 'success' ]]; then scan_flag+=(--scan); fi
+          python3 scripts/destian-doctor.py analyze "${logs[@]}" "${scan_flag[@]}" \
+            --note-file dist/failure-summary.txt \
+            --out diagnosis --github --probe \
+            --job-status "$real_status" \
+            --step 'Select kit folder=${{ steps.kit.outcome }}' \
+            --step 'Check runner and configuration=${{ steps.preflight.outcome }}' \
+            --step 'Build bootstrap archives=${{ steps.bootstrap.outcome }}' \
+            --step 'Check bootstrap belongs to com.destian.termux=${{ steps.prefixcheck.outcome }}' \
+            --step 'Place bootstrap into app source=${{ steps.place.outcome }}' \
+            --step 'Prepare Android SDK and NDK=${{ steps.sdk.outcome }}' \
+            --step 'Prepare signing keystore=${{ steps.signing.outcome }}' \
+            --step 'Build APK with Gradle=${{ steps.gradle.outcome }}' \
+            --step 'Verify APK embeds the built bootstrap=${{ steps.apkcheck.outcome }}' \
+            --step 'Verify APK signature=${{ steps.verify.outcome }}' \
+            --step 'Verify APK is universal and supports Android 7+=${{ steps.universal.outcome }}' \
+            --step 'Collect APK and results=${{ steps.collect.outcome }}' \
+            --step 'Build apt repo packages=${{ steps.aptrepo.outcome }}' \
+            --context 'Jalur=C (bootstrap + APK DTP sekali jalan)' \
+            --context "Run=$GITHUB_RUN_NUMBER" \
+            --context "Arsitektur=$TERMUX_ARCHITECTURES" \
+            --context "Profile=$TERMUX_PACKAGE_PROFILE" \
+            --context 'Langkah gagal=${{ steps.gate.outputs.failed }}'
+          mkdir -p diagnosis/logs
+          cp "$RUNNER_TEMP"/diag/*.log diagnosis/logs/ 2>/dev/null || true
+          cp dist/repo-build.log diagnosis/logs/ 2>/dev/null || true
+
+      - name: Upload diagnosis report
+        id: updiag
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: termux-destian-diagnosis-${{ github.run_number }}${{ env.DTP_SUFFIX }}
+          path: diagnosis/
+          if-no-files-found: warn
+          retention-days: 30
+
+      # v1.6.4: log mentah satu paket, plus ringkasan error sebagai SATU berkas tanpa zip supaya bisa langsung dibuka di HP.
+      - name: Collect raw logs
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: bash scripts/kumpulkan-log.sh log-out
+
+      - name: Upload raw logs
+        id: uplog
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: log-mentah-${{ github.run_number }}${{ env.DTP_SUFFIX }}
+          path: log-out/
+          if-no-files-found: warn
+          retention-days: 30
+          overwrite: true
+
+      - name: Upload error summary (single file, no zip)
+        id: uperr
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          path: log-out/RINGKASAN-ERROR-${{ github.run_number }}${{ env.DTP_SUFFIX }}.txt
+          archive: false
+          if-no-files-found: warn
+          retention-days: 30
+          overwrite: true
+
+      - name: Publish build summary
+        continue-on-error: true
+        if: always()
+        shell: bash
+        env:
+          CACHED_KEY: ${{ steps.bootcache.outputs.cache-matched-key }}
+          URL_APK: ${{ steps.upapk.outputs.artifact-url }}
+          URL_ERR: ${{ steps.uperr.outputs.artifact-url }}
+          URL_LOG: ${{ steps.uplog.outputs.artifact-url }}
+          URL_BOOT: ${{ steps.upboot.outputs.artifact-url }}
+          URL_DIAG: ${{ steps.updiag.outputs.artifact-url }}
+          URL_REL: ${{ steps.release.outputs.url }}
+          URL_BRANCH: ${{ steps.apkbranch.outputs.url }}
+        run: |
+          {
+            echo '## Termux Destian DTP APK (bootstrap + APK sekali jalan)'
+            echo
+            echo '### Unduhan (ketuk; harus sudah login GitHub)'
+            # Tautan APK hanya ditampilkan bila APK memang ada.
+            if [[ -n "$URL_BRANCH" ]]; then echo "- [APK terbaru di cabang apk]($URL_BRANCH)"; fi
+            if [[ -n "$URL_REL" ]]; then echo "- [APK RILIS di GitHub Release]($URL_REL)"; fi
+            if [[ -n "$URL_APK" ]] && compgen -G 'apk-out/*.apk' >/dev/null; then echo "- [APK (Artifact)]($URL_APK)"; fi
+            if [[ -n "$URL_ERR" ]]; then echo "- [Ringkasan error (.txt, langsung dibuka)]($URL_ERR)"; fi
+            if [[ -n "$URL_LOG" ]]; then echo "- [Log mentah lengkap (.zip)]($URL_LOG)"; fi
+            if [[ -n "$URL_DIAG" ]]; then echo "- [Laporan diagnosis (.zip)]($URL_DIAG)"; fi
+            if [[ -n "$URL_BOOT" ]] && compgen -G 'dist/bootstrap-*.zip' >/dev/null; then echo "- [Bootstrap (.zip)]($URL_BOOT)"; fi
+            echo
+            echo '- Application ID: `com.destian.termux`'
+            echo '- Architecture input: `${{ inputs.architectures }}`'
+            echo '- Package profile: `${{ inputs.package_profile }}`'
+            if [[ -f dist/build-info.json ]]; then
+              python3 - <<'PYSUM'
+          import json
+          import pathlib
+
+          d = json.loads(pathlib.Path("dist/build-info.json").read_text(encoding="utf-8"))
+          if d.get("mandatory_packages_enabled"):
+              print("- Paket wajib: %d inti + %d lengkap, otomatis ikut (tanpa input)" % (len(d.get("mandatory_core", [])), len(d.get("mandatory_packages", []))))
+          skipped = [s["package"] for s in d.get("skipped_packages", [])]
+          if skipped:
+              print("- DILEWATI oleh mode lanjut-saat-error (tidak ada di bootstrap atau dilepas dari resep): " + ", ".join("`%s`" % x for x in skipped))
+          PYSUM
+            fi
+            if [[ -n "$IN_REUSE_RUN_ID" ]]; then
+              echo '- Bootstrap: dipakai ulang dari run `'"$IN_REUSE_RUN_ID"'`'
+            elif [[ -n "$CACHED_KEY" ]]; then
+              echo '- Bootstrap: dipakai dari cache otomatis (tidak dibangun ulang)'
+            else
+              echo '- Bootstrap: dibangun baru di run ini (ID run untuk pemakaian ulang: `'"$GITHUB_RUN_ID"'`)'
+            fi
+            echo
+            if compgen -G 'apk-out/*.apk' >/dev/null; then
+              echo '### APK hasil build'
+              for f in apk-out/*.apk; do
+                echo "- \`$(basename "$f")\` — $(du -h "$f" | cut -f1)"
+              done
+              echo
+              echo 'Unduh dari cabang `apk` (hanya APK terbaru; yang lama dihapus total), GitHub Release (atau artifact `termux-dtp-apk-${{ github.run_number }}` bila Artifact tidak penuh), lalu instal APK-nya.'
+            else
+              echo 'Belum ada APK.'
+              echo
+              if [[ -s dist/failure-summary.txt ]]; then
+                echo '### Penyebab kegagalan'
+                echo
+                echo '```'
+                cat dist/failure-summary.txt
+                echo '```'
+                echo
+              fi
+              echo 'Buka artifact `termux-destian-diagnosis-${{ github.run_number }}` untuk laporan error lengkap.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tandai repo apt
+        id: repo
+        continue-on-error: true
+        if: always()
+        run: if [[ -f apt-repo-out/dists/stable/Release ]]; then echo 'ready=true' >> "$GITHUB_OUTPUT"; fi
+
+      - name: Unggah repo apt untuk GitHub Pages
+        continue-on-error: true
+        if: always() && steps.repo.outputs.ready == 'true'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: apt-repo-out
+
+      # 1.6.16: langkah TERAKHIR. Semua langkah sudah dijalankan (mode kebal error); di sini run baru ditandai gagal bila ada langkah
+      # inti yang gagal, supaya tidak tampil hijau palsu. Gagal-tertutup: bila langkah gerbang tidak jalan, run juga ditandai gagal.
+      - name: Fail the job when any core step failed
+        if: always() && steps.gate.outputs.ok != 'true'
+        shell: bash
+        env:
+          FAILED_STEPS: ${{ steps.gate.outputs.failed }}
+        run: |
+          echo "::error::Build GAGAL. Semua langkah tetap dijalankan agar error terkumpul maksimal. Langkah yang gagal: ${FAILED_STEPS:-tidak diketahui (langkah evaluasi tidak jalan)}. Lihat laporan diagnosis."
+          exit 1
+
+  # 1.6.19: hanya untuk mode paralel (paket wajib lengkap + all). Mengumpulkan APK tiap arsitektur dari cache lalu
+  # menerbitkannya SATU KALI sebagai GitHub Release. Bila sebagian arsitektur gagal, yang sudah jadi tetap terbit dan job
+  # yang gagal bisa dijalankan ulang ("Re-run failed jobs"): job ini ikut jalan lagi dan melengkapi Release-nya.
+  terbitkan:
+    name: Terbitkan APK semua arsitektur (Release)
+    needs: build-dtp-apk
+    if: ${{ !cancelled() && needs.build-dtp-apk.result != 'skipped' && inputs.paket_wajib_lengkap && inputs.architectures == 'all' && inputs.reuse_bootstrap_run_id == '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      DESTIAN_CERT_SHA256: ${{ vars.DESTIAN_CERT_SHA256 || '03:E4:42:37:AF:73:72:B6:62:ED:32:91:8A:1D:BC:1D:06:97:76:B2:FD:C0:81:9C:64:A9:3F:D3:D9:40:24:33' }}
+    steps:
+      - name: Ambil APK aarch64
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: apk-out
+          key: dtp-apk-${{ github.run_id }}-aarch64-${{ github.run_attempt }}
+          restore-keys: dtp-apk-${{ github.run_id }}-aarch64-
+      - name: Ambil APK arm
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: apk-out
+          key: dtp-apk-${{ github.run_id }}-arm-${{ github.run_attempt }}
+          restore-keys: dtp-apk-${{ github.run_id }}-arm-
+      - name: Ambil APK i686
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: apk-out
+          key: dtp-apk-${{ github.run_id }}-i686-${{ github.run_attempt }}
+          restore-keys: dtp-apk-${{ github.run_id }}-i686-
+      - name: Ambil APK x86_64
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: apk-out
+          key: dtp-apk-${{ github.run_id }}-x86_64-${{ github.run_attempt }}
+          restore-keys: dtp-apk-${{ github.run_id }}-x86_64-
+
+      - name: Terbitkan GitHub Release
+        id: release
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          shopt -s nullglob
+          apks=(apk-out/*.apk)
+          if (( ${#apks[@]} == 0 )); then
+            echo '::error::Tidak ada APK yang bisa diterbitkan: semua job arsitektur gagal atau APK-nya tidak tersimpan di cache. Lihat job build di atas; setelah diperbaiki gunakan Re-run failed jobs.'
+            exit 1
+          fi
+          missing=()
+          for a in aarch64 arm i686 x86_64; do
+            compgen -G "apk-out/*_${a}.apk" >/dev/null || missing+=("$a")
+          done
+          # Batas ukuran satu berkas Release adalah 2 GiB.
+          for f in "${apks[@]}"; do
+            if (( $(stat -c %s "$f") >= 2000 * 1024 * 1024 )); then
+              echo "::error::$(basename "$f") berukuran lebih dari 2 GiB; GitHub Release menolaknya."
+              exit 1
+            fi
+          done
+          ver="$(head -n 1 apk-out/VERSI.txt 2>/dev/null || true)"; [[ -n "$ver" ]] || ver='0'
+          tag="v${ver}-build${GITHUB_RUN_NUMBER}"
+          (cd apk-out && sha256sum ./*.apk | sed 's#\./##' > APK-SHA256SUMS)
+          {
+            echo "TERMUX DTP ${ver} (build ${GITHUB_RUN_NUMBER}), paket wajib LENGKAP, satu APK per arsitektur."
+            echo
+            echo '- Application ID: `com.destian.termux`'
+            echo '- Pilih berkas sesuai HP: `_aarch64` = HP 64-bit modern (hampir semua HP sejak 2017), `_arm` = HP 32-bit lama, `_x86_64` / `_i686` = emulator.'
+            echo '- Android 7.0 sampai 16 (API 24 ke atas). Siapkan ruang kosong beberapa GB: APK, pustaka hasil ekstrak, dan paket terpasang.'
+            echo '- Ditandatangani kunci milik pemilik. SHA-256 sertifikat: `'"$DESTIAN_CERT_SHA256"'`'
+            echo '- Pertama dibuka, aplikasi memasang semua paket dari dalam APK; tunggu sampai selesai (beberapa menit).'
+            echo '- Bila sebelumnya terpasang APK dengan tanda tangan lain atau versi lama, uninstal dulu (data Termux lama ikut hilang). Pasang di atas versi lama TIDAK memasang ulang paketnya.'
+            if (( ${#missing[@]} > 0 )); then echo "- BELUM ADA: ${missing[*]} (build arsitektur itu gagal; jalankan ulang job yang gagal)."; fi
+          } > "$RUNNER_TEMP/rilis.md"
+          while IFS= read -r old_tag; do
+            [[ -n "$old_tag" ]] || continue
+            gh release delete "$old_tag" --cleanup-tag --yes || echo "::warning::Gagal menghapus rilis lama $old_tag"
+          done < <(gh release list --limit 500 --json tagName --jq '.[].tagName')
+          gh release create "$tag" "${apks[@]}" apk-out/APK-SHA256SUMS \
+            --target "$GITHUB_SHA" --title "TERMUX DTP ${ver} (build ${GITHUB_RUN_NUMBER})" \
+            --notes-file "$RUNNER_TEMP/rilis.md"
+          url="$(gh release view "$tag" --json url --jq .url)"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          {
+            echo '## APK paket lengkap diterbitkan'
+            echo "- [GitHub Release]($url)"
+            for f in "${apks[@]}"; do echo "- \`$(basename "$f")\`, $(du -h "$f" | cut -f1)"; done
+            if (( ${#missing[@]} > 0 )); then echo "- Belum ada: ${missing[*]}"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-apt-repo:
+    needs: build-dtp-apk
+    if: always() && needs.build-dtp-apk.outputs.repo == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,61 @@
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory
+        app:key="alat_web_kategori_tautan"
+        app:title="@string/alat_web_kategori_tautan">
+
+        <SwitchPreferenceCompat
+            app:key="alat_web_buka_langsung"
+            app:title="@string/alat_web_buka_langsung_title"
+            app:summary="@string/alat_web_buka_langsung_summary"
+            app:defaultValue="false" />
+
+        <SwitchPreferenceCompat
+            app:key="alat_web_ketuk_tautan"
+            app:title="@string/alat_web_ketuk_tautan_title"
+            app:summary="@string/alat_web_ketuk_tautan_summary"
+            app:defaultValue="false" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:key="alat_web_kategori_berkas"
+        app:title="@string/alat_web_kategori_berkas">
+
+        <Preference
+            app:key="alat_web_info_unduh"
+            app:title="@string/alat_web_unduh_title"
+            app:summary="@string/alat_web_unduh_summary"
+            app:persistent="false"
+            app:selectable="false" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:key="alat_web_kategori_web"
+        app:title="@string/alat_web_kategori_web">
+
+        <Preference
+            app:key="alat_web_info_preview"
+            app:title="@string/alat_web_preview_title"
+            app:summary="@string/alat_web_preview_summary"
+            app:persistent="false"
+            app:selectable="false" />
+
+        <Preference
+            app:key="alat_web_info_terminal"
+            app:title="@string/alat_web_terminal_title"
+            app:summary="@string/alat_web_terminal_summary"
+            app:persistent="false"
+            app:selectable="false" />
+
+        <Preference
+            app:key="alat_web_info_bantuan"
+            app:title="@string/alat_web_bantuan_title"
+            app:summary="@string/alat_web_bantuan_summary"
+            app:persistent="false"
+            app:selectable="false" />
+
+    </PreferenceCategory>
+
+</PreferenceScreen>

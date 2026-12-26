@@ -1,0 +1,69 @@
+
+[2026-11-26 03:19:28 UTC] Application ID: com.destian.termux
+
+[2026-11-26 03:19:28 UTC] Arsitektur: aarch64
+
+[2026-11-26 03:19:28 UTC] Profil paket: minimal
+
+[2026-11-26 03:19:28 UTC] Paket tambahan: 7zip
+
+[2026-11-26 03:19:28 UTC] Format Android 10+: true
+
+[2026-11-26 03:19:28 UTC] Skip subpackage tak terpakai: true
+
+[2026-11-26 03:19:28 UTC] Percobaan build maksimum: 3 (jeda 0s; diulang hanya untuk kegagalan jaringan)
+
+[2026-11-26 03:19:28 UTC] Cek koneksi sumber: tunggu maksimum 5s untuk 4 host
+
+[2026-11-26 03:19:28 UTC] Upstream: file:///tmp/tmp.8XdA5sL7v5/fake/upstream (main)
+
+[2026-11-26 03:19:28 UTC] Mode image Docker builder: auto
+
+[2026-11-26 03:19:28 UTC] Cek koneksi sumber (sebelum build): semua host dapat dijangkau.
+
+[2026-11-26 03:19:28 UTC] Meng-clone source termux-packages upstream...
+Cloning into '/tmp/tmp.8XdA5sL7v5/fake/kit/.work/termux-packages'...
+Configured TERMUX_APP__PACKAGE_NAME=com.destian.termux
+
+[2026-11-26 03:19:29 UTC] Mengecek kecocokan image Docker builder (ghcr.io/termux/package-builder:latest) dengan source...
+
+[2026-11-26 03:19:29 UTC] NDK yang diharapkan source: 28.2.x
+
+[2026-11-26 03:19:29 UTC] NDK di dalam image:
+  (tidak terdeteksi)
+
+[2026-11-26 03:19:29 UTC] Memakai image upstream. Bila build berhenti dengan "NDK not pointing at a directory", image dibangun otomatis lalu build diulang.
+
+[2026-11-26 03:19:29 UTC] Membersihkan environment Docker upstream untuk mencegah sisa build package ID lain...
+
+[2026-11-26 03:19:29 UTC] Mulai build bootstrap dari source package...
+
+[2026-11-26 03:19:29 UTC] Build percobaan 1 dari 3...
+curl: (6) Could not resolve host: unreachable.example
+Failed to download https://unreachable.example/dnkl/foot/archive/1.23.1.tar.gz
+[*] Building 'bash' exited with exit code 1
+
+[2026-11-26 03:19:29 UTC] Kegagalan terdeteksi sebagai masalah download/jaringan.
+
+[2026-11-26 03:19:29 UTC] Host dari log kegagalan ditambahkan ke cek koneksi: unreachable.example
+
+[2026-11-26 03:19:29 UTC] Menunggu host sumber (sebelum percobaan ulang): https://unreachable.example
+
+[2026-11-26 03:19:30 UTC] Menunggu host sumber (sebelum percobaan ulang): https://unreachable.example
+
+[2026-11-26 03:19:31 UTC] Menunggu host sumber (sebelum percobaan ulang): https://unreachable.example
+
+[2026-11-26 03:19:32 UTC] Menunggu host sumber (sebelum percobaan ulang): https://unreachable.example
+
+[2026-11-26 03:19:33 UTC] Menunggu host sumber (sebelum percobaan ulang): https://unreachable.example
+
+[2026-11-26 03:19:34 UTC] Host berikut masih tidak dapat dijangkau (sebelum percobaan ulang):
+  - https://unreachable.example
+
+[2026-11-26 03:19:34 UTC] Server sumber belum pulih; percobaan ulang dibatalkan.
+
+Penyebab: DNS tidak dapat me-resolve host sumber (unreachable.example). Ini gangguan di sisi server/domain sumber atau jaringan runner, bukan kesalahan konfigurasi project.
+Tindakan: tunggu host kembali normal, lalu jalankan ulang workflow. Percobaan ulang otomatis tidak membantu selama host belum pulih.
+URL yang gagal diunduh:
+  - https://unreachable.example/dnkl/foot/archive/1.23.1.tar.gz
+[ERROR] Build gagal setelah 1 percobaan. Cari 'Failed to build package' dan 'Failed to download' di build.log.

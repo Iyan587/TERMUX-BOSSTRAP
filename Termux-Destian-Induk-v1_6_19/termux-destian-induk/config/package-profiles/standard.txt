@@ -1,0 +1,9 @@
+# Paket umum untuk penggunaan Termux Destian.
+7zip
+git
+openssh
+python
+nano
+unzip
+zip
+wget
