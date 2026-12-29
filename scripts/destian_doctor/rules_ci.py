@@ -419,6 +419,22 @@ DTP = [
          "Dari 1.6.15 workflow juga mengekstrak zip kit (`Termux-Destian-Induk*.zip`) yang ikut ter-upload ke repo, dan pesan error-nya menyebut berkas kit yang hilang. Cara paling pasti tetap `bash kirim-ke-github.sh` (upload web terbatas 100 berkas per kali)."),
         patterns=(r"Daftar paket wajib inti tidak ditemukan: (?P<path>\S+)",),
         sample="[ERROR] Daftar paket wajib inti tidak ditemukan: /home/runner/work/R/R/config/paket-wajib-inti.txt"),
+    Rule(
+        "DTP-036", ERROR, "Build", "command-not-found gagal membuat daftar perintah (generate-db)",
+        "`generate-db.js` milik command-not-found tidak menemukan paket pemilik `{path}`. Dugaan: build memakai prefix `com.destian.termux`, sedangkan daftar isi "
+        "(Contents) repo resmi yang dibacanya berprefix `com.termux`. Paket ini hanya pelengkap (saran paket saat perintah tak dikenal). "
+        "Ini bukan masalah jaringan, NDK, maupun paket tambahan.",
+        ("Pakai kit 1.6.23 ke atas: generate-db dibungkus (lihat baris `[PATCH] command-not-found` di awal `build.log`).",
+         "Bila tetap muncul di kit itu, biarkan lanjut-saat-error AKTIF: `command-not-found` dikeluarkan dari bootstrap dan build dilanjutkan."),
+        patterns=(r"Package name not found for path: (?P<path>\S+)",),
+        sample="Package name not found for path: bin/xfce4-session", confidence=MEDIUM, key_groups=(), refs=(TS,)),
+    Rule(
+        "DTP-037", ERROR, "Build", "APK tidak jadi karena bootstrap belum ada",
+        "Langkah APK tetap berjalan walau build bootstrap gagal, jadi `{file|bootstrap-<arch>.zip}` / folder APK tidak ada. Ini akibat, bukan penyebab.",
+        ("Perbaiki dulu error build bootstrap di laporan ini (biasanya sebelum `Failed to build package`), lalu jalankan ulang.",),
+        patterns=(r"Could not find incbin file '(?P<file>bootstrap-[\w-]+\.zip)'",
+                  r"Folder APK tidak ada: (?P<dir>dtp-app/\S+)"),
+        sample="termux-bootstrap-zip.S:10:14: error: Could not find incbin file 'bootstrap-aarch64.zip'", role=SYMPTOM, refs=(TS,)),
 ]
 
 

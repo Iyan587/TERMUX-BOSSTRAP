@@ -81,6 +81,34 @@ STAGE_LABELS = [("attempt", "percobaan build"), ("package", "paket"), ("arch", "
                 ("docker_step", "langkah image Docker"), ("step", "perintah"), ("phase", "fase")]
 
 
+# Paket yang SEDANG dibangun pada log termux-packages (tumpukan: dependensi di atas induknya).
+_RX_OPEN_PKG = re.compile(r"^\[\*\] Building package '([^']+)'")
+_RX_DONE_PKG = re.compile(r"^termux - build of '([^']+)' done")
+_RX_SKIP_PKG = re.compile(r"^([^\s@']+)@\S+ built - skipping ")
+_RX_RESET_PKG = re.compile(r"Build percobaan \d+ dari \d+|^\[\*\] Starting to build package |^\[\*\] Building '[^']+' exited with exit code 0")
+
+
+def track_packages(text: str, stack: List[str]) -> str:
+    """Perbarui tumpukan paket yang sedang dibangun. Mengembalikan nama paket yang baru saja `done` (atau "")."""
+    if _RX_RESET_PKG.search(text):
+        stack.clear()
+        return ""
+    for rx, opening, finished in ((_RX_OPEN_PKG, True, False), (_RX_DONE_PKG, False, True), (_RX_SKIP_PKG, False, False)):
+        m = rx.match(text)
+        if not m:
+            continue
+        name = m.group(1)
+        if opening:
+            stack.append(name)
+        else:
+            for i in range(len(stack) - 1, -1, -1):
+                if stack[i] == name:
+                    del stack[i]
+                    break
+        return name if finished else ""
+    return ""
+
+
 def update_ctx(text: str, ctx: Dict[str, str]) -> None:
     m = _RX_ATTEMPT.search(text)
     if m:
@@ -215,6 +243,8 @@ class Finding:
     severity_override: Optional[str] = None
     role_override: Optional[str] = None
     src_names: List[str] = field(default_factory=list)
+    loose: bool = False                                  # pernah muncul di luar build sebuah paket
+    open_pkgs: set = field(default_factory=set)          # muncul saat paket ini dibangun, dan belum `done`
 
 
 @dataclass
@@ -271,6 +301,7 @@ class Analyzer:
         pending: List[List[Any]] = []
         tb: Optional[Dict[str, Any]] = None
         first_match, marker = R.first_match, MARKER_RE.search
+        pkgs: List[str] = []
         lineno = 0
         for lineno, raw in enumerate(lines, 1):
             if lineno == 1 and raw[:1] == "\ufeff":
@@ -293,6 +324,12 @@ class Analyzer:
                     pending = still
                 if marker(text):
                     update_ctx(text, ctx)
+                if "uil" in text:                           # Building / build of / built - skipping
+                    finished = track_packages(text, pkgs)
+                    ctx["_open"] = pkgs[-1] if pkgs else ""
+                    if finished:
+                        for f in self.findings:
+                            f.open_pkgs.discard(finished)
                 if not self.success_marker and SUCCESS_MARK in text:
                     self.success_marker = True
                 # --- traceback Python -------------------------------------------------------------
@@ -388,6 +425,10 @@ class Analyzer:
             self._distinct[rule.id] += 1
         f.count += 1
         f.seg_last = seg
+        if ctx.get("_open"):
+            f.open_pkgs.add(ctx["_open"])
+        else:
+            f.loose = True
         if len(f.lines) < 50:
             f.lines.append(lineno)
         if name not in f.src_names and len(f.src_names) < 5:
@@ -556,6 +597,9 @@ def build_result(*, root: Path, mode: str, analyzer: Optional[Analyzer], static:
         elif seg_max.get(f.src_index, 0) >= 2 and f.seg_last < seg_max[f.src_index]:
             f.severity_override, f.recovered = WARNING, True
             f.recovered_note = "terjadi pada percobaan build sebelumnya, lalu diulang"
+        elif f.count and not f.loose and not f.open_pkgs:
+            f.severity_override, f.recovered = WARNING, True
+            f.recovered_note = "paket yang sedang dibangun tetap selesai, jadi tidak menghentikan build"
     all_findings: List[Finding] = log_findings + list(static or [])
 
     # Rendering awal untuk mengetahui severity/role akhir (setelah refine)

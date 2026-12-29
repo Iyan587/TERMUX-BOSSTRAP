@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tambal source termux-packages agar paket, sumber apt, dan pkg memakai com.destian.termux.
-Juga menahan SWIG di resep libunbound (lihat komentar SWIG_PIN di bawah)."""
+Juga menahan SWIG di resep libunbound (lihat komentar SWIG_PIN) dan membungkus generate-db command-not-found."""
 import re, subprocess, sys
 from pathlib import Path
 
@@ -257,6 +257,85 @@ def patch_hemat_disk(root):
     path.write_text(text.replace(old, "declare -a BUILD_PACKAGE_OPTIONS=(-C)  # destian-hemat-disk"))
     print("[PATCH] hemat-disk: build-package.sh dijalankan dengan -C (bersihkan folder build lama saat disk < 5 GiB)")
 
+# --- command-not-found: generate-db dengan package name sendiri (kit 1.6.23, run 4, 26 Des 2026) -------------------
+# BUG: build bootstrap keempat arsitektur berhenti di command-not-found:
+#     [1/3] cd .../command-not-found/src && ./generate-db.js
+#     Package name not found for path: bin/xfce4-session        (atau bin/zile)
+# Kedua path itu tercantum di berkas .alternatives paket xfce4-session dan zile. Dugaan penyebab (generate-db.js baru
+# diunduh saat build, isinya tidak ikut kit): path dicocokkan dengan daftar isi (Contents) repo RESMI yang berprefix
+# com.termux, sedangkan resep mengekspor TERMUX_PREFIX com.destian.termux. Karena itu pembungkusnya berlapis:
+#   1. TERMUX_PREFIX resmi, 2. tanpa berkas .alternatives, 3. tanpa .alternatives dengan prefix build ini.
+# Bila tetap gagal, mode lanjut di build-bootstrap.sh mengeluarkan command-not-found (hanya paket pelengkap).
+CNF_MARK = "# destian: command-not-found generate-db"
+CNF_WRAPPER_NAME = "destian-generate-db.sh"
+CNF_WRAPPER = r'''#!/usr/bin/env bash
+# destian: pembungkus generate-db.js milik command-not-found, dipanggil target CMake `generate-db` di folder source.
+# Prefix di dalam binary command-not-found tidak terpengaruh (sudah ditentukan saat configure).
+resmi='com.termux'
+asli="${TERMUX_PREFIX:-}"
+gen="$(dirname -- "${BASH_SOURCE[0]}")/generate-db.js"   # folder kerja tidak diubah
+
+export TERMUX_PREFIX="/data/data/${resmi}/files/usr"
+"$gen" && exit 0
+
+echo '[destian] generate-db gagal; diulang TANPA berkas .alternatives (alias seperti "editor" tidak disarankan).' >&2
+[[ -f "${TERMUX_SCRIPTDIR:-}/repo.json" ]] || exit 1
+stub="$(mktemp -d)" || exit 1
+trap 'rm -rf -- "$stub"' EXIT
+mkdir -p "$stub/packages" "$stub/root-packages" "$stub/x11-packages"
+cp "$TERMUX_SCRIPTDIR/repo.json" "$stub/repo.json" || exit 1
+export TERMUX_SCRIPTDIR="$stub"
+"$gen" && exit 0
+
+echo '[destian] masih gagal; sekali lagi dengan prefix build ini.' >&2
+TERMUX_PREFIX="$asli" "$gen"
+'''
+CNF_HOOK_BODY = "".join("\t" + line + "\n" for line in (
+    CNF_MARK,
+    "export TERMUX_PREFIX TERMUX_SCRIPTDIR",
+    'if [[ -f "$TERMUX_PKG_SRCDIR/CMakeLists.txt" ]]; then',
+    '\tcp "$TERMUX_PKG_BUILDER_DIR/destian-generate-db.sh" "$TERMUX_PKG_SRCDIR/destian-generate-db.sh"',
+    "\tsed -i -E 's#COMMAND[[:space:]]+(node[[:space:]]+)?(\\./|\\$\\{[A-Z_]+\\}/)?generate-db\\.js#COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/destian-generate-db.sh#' \"$TERMUX_PKG_SRCDIR/CMakeLists.txt\"",
+    "\tgrep -q 'destian-generate-db' \"$TERMUX_PKG_SRCDIR/CMakeLists.txt\" \\",
+    "\t\t|| echo '[destian] PERINGATAN: target generate-db tidak dikenali di CMakeLists.txt; pembungkus tidak dipakai.'",
+    "fi",
+))
+
+def add_function_hook(text, func, mark, body):
+    """Sisipkan `body` di awal fungsi `func` resep; bila fungsinya belum ada, buat. -> (teks baru, status)."""
+    if mark in text:
+        return text, "sudah"
+    m = re.search(rf"(?m)^{func}[ \t]*\([ \t]*\)[ \t]*\n?[ \t]*\{{[ \t]*\n", text)
+    if m:
+        return text[:m.end()] + body + text[m.end():], "dipasang"
+    if func in text:
+        return text, "dilewati"   # bentuk tak dikenali; definisi kedua akan menimpa yang asli
+    if not text.endswith("\n"):
+        text += "\n"
+    return text + f"\n{func}() {{\n" + body + "}\n", "dipasang"
+
+def patch_command_not_found(root):
+    """Bungkus generate-db.js milik command-not-found. Tidak pernah menggagalkan build."""
+    recipe = root / "packages/command-not-found/build.sh"
+    if not recipe.is_file():
+        print("[PATCH] command-not-found tidak ada di source ini; pembungkus generate-db dilewati")
+        return
+    original = recipe.read_text()
+    text, status = add_function_hook(original, "termux_step_pre_configure", CNF_MARK, CNF_HOOK_BODY)
+    if status == "dilewati":
+        print("[PATCH AVISO] command-not-found: bentuk termux_step_pre_configure tidak dikenali; pembungkus tidak dipasang")
+        return
+    wrapper = recipe.parent / CNF_WRAPPER_NAME
+    wrapper.write_text(CNF_WRAPPER)
+    if text != original:
+        recipe.write_text(text)
+    if not (bash_syntax_ok(recipe) and bash_syntax_ok(wrapper)):
+        recipe.write_text(original)
+        wrapper.unlink()
+        print("[PATCH AVISO] command-not-found: dibatalkan karena sintaks bash tidak valid setelah diubah")
+        return
+    print(f"[PATCH] command-not-found: pembungkus generate-db -> {status}")
+
 def main(root, url):
     if not re.fullmatch(r"https://[A-Za-z0-9._~/-]+", url):
         die(f"URL repo tidak valid: {url!r}")
@@ -301,6 +380,7 @@ termux_step_post_get_source() {
     print("[PATCH] pkg diganti versi tanpa mirror resmi")
 
     patch_libunbound_swig(root)
+    patch_command_not_found(root)
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:

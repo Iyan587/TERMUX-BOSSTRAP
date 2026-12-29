@@ -537,6 +537,22 @@ bootstrap_completed_despite_exit_code() {
   return 0
 }
 
+# Paket yang SEDANG dibangun saat gagal: baris `Building package 'X'` terakhir yang belum ditutup oleh
+# `build of 'X' done` atau `X@versi built - skipping`. Tanpa penutupan itu, dependensi yang hanya dilewati terbaca
+# sebagai pelaku (run 4, 26 Des 2026: yang gagal command-not-found, tetapi terbaca libc++).
+current_building_package() {
+  tr '\r' '\n' < "$1" 2>/dev/null | awk -v q="'" '
+    function tutup(p,   i, j) {
+      for (i = n; i >= 1; i--) if (s[i] == p) { for (j = i; j < n; j++) s[j] = s[j + 1]; n--; return }
+    }
+    /^\[\*\] (Starting to build package |Building .* exited with exit code 0)/ { n = 0; next }
+    /^\[\*\] Building package / { split($0, a, q); s[++n] = a[2]; next }
+    /^termux - build of / { split($0, a, q); tutup(a[2]); next }
+    / built - skipping / { name = $1; sub(/@.*/, "", name); tutup(name); next }
+    END { if (n > 0) print s[n] }
+  '
+}
+
 # Tentukan penyebab kegagalan dari log percobaan TERAKHIR (bukan seluruh build.log), supaya pesan tidak
 # menyesatkan bila percobaan sebelumnya gagal karena alasan lain.
 diagnose_failure() {
@@ -557,6 +573,9 @@ diagnose_failure() {
     else
       lines+=("Tindakan: opsi skip subpackage sudah mati pada build ini, jadi paket induk${missing_pkg:+ dari '$missing_pkg'} memang tidak menghasilkan subpackage itu. Cari baris 'Not building subpackage' dan error paket induknya di build.log.")
     fi
+  elif grep -Fq 'Package name not found for path' <<< "$tail_text"; then
+    lines+=('Penyebab: command-not-found gagal membuat daftar perintah (generate-db.js: "Package name not found for path"). Bukan masalah jaringan, NDK, maupun paket tambahan.')
+    lines+=("Tindakan: kit 1.6.23 ke atas membungkus generate-db. Pastikan ada baris '[PATCH] command-not-found' di awal build.log; lihat docs/TROUBLESHOOTING.md.")
   elif grep -Fq "undeclared identifier '\$function'" "$attempt_log" 2>/dev/null; then
     # Pola run 20 (12 Des 2026): resep libunbound memasang swig dari PyPI tanpa batas versi; swig 4.4+ meninggalkan
     # $function mentah di libunbound_wrap.c. Dicari di seluruh log karena error-nya bisa terdorong keluar dari 200 baris terakhir.
@@ -587,6 +606,8 @@ diagnose_failure() {
     fi
   else
     lines+=('Penyebab: bukan masalah download/jaringan maupun NDK. Cari "Failed to build package" lalu baca error pertama (bukan yang terakhir) di build.log.')
+    failed_pkg="$(current_building_package "$attempt_log" || true)"
+    if [[ -n "$failed_pkg" ]]; then lines+=("Paket yang sedang dibangun saat gagal: $failed_pkg"); fi
   fi
   if [[ -n "$urls" ]]; then
     lines+=('URL yang gagal diunduh:')
@@ -1032,6 +1053,7 @@ if [[ -n "$PACKAGE_LIST" ]]; then BUILD_ARGS+=(--packages-post-additional "$PACK
 # aman, resep diubah dan build dilanjutkan (return 0). Bila tidak (return 1), pemanggil berhenti seperti biasa.
 # Aturan, berurutan:
 #   0. Paket WAJIB INTI (config/paket-wajib-inti.txt) tidak pernah dibuang: build berhenti.
+#   0b. (1.6.23) Paket bawaan yang hanya pelengkap (command-not-found) dikeluarkan dari build-bootstraps.sh.
 #   1. Paket tambahan (wajib lengkap / profil / TERMUX_EXTRA_PACKAGES) yang gagal dibuang dari daftar; bootstrap tetap dibuat.
 #   2. Paket yang hanya dipakai saat build (TERMUX_PKG_BUILD_DEPENDS, mis. docbook-xml untuk dokumen apt) dilepas
 #      dari paket yang memintanya.
@@ -1057,6 +1079,31 @@ remove_from_package_list() {
   if [[ -n "$PACKAGE_LIST" ]]; then BUILD_ARGS+=(--packages-post-additional "$PACKAGE_LIST"); fi
 }
 
+# Paket BAWAAN upstream yang hanya pelengkap: bila gagal, boleh dikeluarkan dari daftar di build-bootstraps.sh.
+# Bootstrap tetap berjalan tanpa paket ini (hanya saran "paket apa yang dipasang" saat perintah tak dikenal).
+OPTIONAL_BASE_PACKAGES=('command-not-found')
+
+drop_optional_base_package() {
+  local victim="$1" script="$UPSTREAM_DIR/scripts/build-bootstraps.sh" line_re item
+  local -a base=()
+  has_package "$victim" "${OPTIONAL_BASE_PACKAGES[@]}" || return 1
+  line_re="^([[:space:]]*)PACKAGES\\+=\\(\"$victim\"\\)[[:space:]]*(#.*)?\$"
+  grep -Eq "$line_re" "$script" 2>/dev/null || return 1
+  # Jangan dikeluarkan bila paket lain di bootstrap memerlukannya.
+  while IFS= read -r item; do
+    [[ "$item" == "$victim" ]] || base+=("$item")
+  done < <(sed -n -E 's/^[[:space:]]*PACKAGES\+=\("([A-Za-z0-9+_.-]+)"\).*/\1/p' "$script")
+  base+=(${PACKAGE_ARRAY[@]+"${PACKAGE_ARRAY[@]}"})
+  if ((${#base[@]} > 0)) \
+     && python3 "$ROOT_DIR/scripts/skip_package.py" dependents "$UPSTREAM_DIR" "$victim" "${base[@]}" >/dev/null 2>&1; then
+    return 1
+  fi
+  sed -i -E "s/$line_re/\\1:  # destian: $victim dikeluarkan dari bootstrap (gagal dibangun)/" "$script"
+  if ((${#PACKAGE_ARRAY[@]} > 0)) && has_package "$victim" "${PACKAGE_ARRAY[@]}"; then
+    remove_from_package_list "$victim"
+  fi
+}
+
 try_skip_failed_package() {
   local attempt_log="$1" failed_pkg changed prev_action item victim
   local -a droppable=() victims=()
@@ -1064,8 +1111,7 @@ try_skip_failed_package() {
   # Pelaku sebenarnya = paket yang SEDANG dibangun saat gagal. Pesan "Failed to build package" menyebut paket
   # tingkat atas (mis. `apt`) walau yang gagal diunduh adalah dependensinya (`docbook-xml`), jadi dipakai hanya
   # sebagai cadangan.
-  failed_pkg="$(grep -Eo "\[\*\] Building package '[^']+'" "$attempt_log" 2>/dev/null | tail -n 1 \
-    | sed -E "s/^.*package '//; s/'\$//" || true)"
+  failed_pkg="$(current_building_package "$attempt_log" || true)"
   if [[ -z "$failed_pkg" ]]; then
     failed_pkg="$(grep -Eo "Failed to build package '[^']+'" "$attempt_log" 2>/dev/null | tail -n 1 \
       | sed -E "s/^Failed to build package '//; s/'\$//" || true)"
@@ -1091,6 +1137,14 @@ try_skip_failed_package() {
   if ((${#PROTECTED_PACKAGES[@]} > 0)) && has_package "$failed_pkg" "${PROTECTED_PACKAGES[@]}"; then
     log "Mode lanjut: '$failed_pkg' adalah paket WAJIB INTI (config/paket-wajib-inti.txt), tidak dibuang. Build berhenti supaya masalahnya terlihat."
     return 1
+  fi
+  # Aturan 0b (1.6.23): paket bawaan yang hanya pelengkap dikeluarkan dari daftar bootstrap.
+  if [[ -z "$prev_action" ]] && drop_optional_base_package "$failed_pkg"; then
+    SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+    printf '%s\tpaket bawaan pelengkap dikeluarkan dari bootstrap\n' "$failed_pkg" >> "$SKIPPED_PACKAGES_FILE"
+    log "Mode lanjut: paket pelengkap '$failed_pkg' gagal dibangun, DIKELUARKAN dari bootstrap. Build dilanjutkan tanpa paket itu."
+    printf '::warning::Paket %s gagal dibangun dan dikeluarkan dari bootstrap (hanya pelengkap).\n' "$failed_pkg"
+    return 0
   fi
   if [[ -z "$prev_action" ]] && ((${#PACKAGE_ARRAY[@]} > 0)) && has_package "$failed_pkg" "${PACKAGE_ARRAY[@]}"; then
     remove_from_package_list "$failed_pkg"
