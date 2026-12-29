@@ -1,0 +1,36 @@
+ATURAN 1 MUTLAK - TERMUX DESTIAN INDUK
+======================================
+
+Di repo ini HANYA ADA SATU workflow GitHub Actions:
+
+    Termux Destian DTP APK Sekali Jalan
+    berkas: .github/workflows/build-dtp-apk.yml
+
+Tidak ada workflow lain. Tidak boleh ditambah. Tidak ada pengecualian.
+
+Yang dilarang ada (di root repo maupun di folder bersarang):
+  - workflow lain di .github/workflows/ (mis. Periksa Kesehatan Repositori, CodeQL,
+    Gambar Docker, Hasilkan arsip bootstrap, Validasi Golang, Lint PR, Pembaruan paket,
+    Perintah Tidak Ditemukan, Masalah pembaruan otomatis tautan, Project Checks,
+    Bootstrap Generator, App Generator);
+  - .github/dependabot.yml (sumber workflow "Pembaruan Dependabot");
+  - .github/actions/;
+  - folder .github di dalam folder lain (mis. dtp-app/termux-packages/.github sudah dihapus).
+
+Cara menegakkan:
+  1. Kirim kit lewat:            bash kirim-ke-github.sh
+     (atau upload zip kit ke root repo + build-dtp-apk.yml ke .github/workflows/; tetap satu workflow)
+     Skrip itu otomatis menjalankan scripts/satu-workflow.sh: menghapus semua workflow lain
+     di repo, menghapus riwayat run-nya di GitHub (supaya hilang dari sidebar Actions), lalu
+     memeriksa bahwa di GitHub tinggal satu berkas workflow. Bila masih ada, kirim GAGAL.
+  2. Hanya membersihkan:         bash scripts/satu-workflow.sh --repo Iyan587/TERMUX-BOSSTRAP
+     (tambah --dry-run untuk melihat dulu tanpa menghapus)
+  3. Cek di folder kit:          python3 scripts/validate-project.py
+     Gagal bila ada workflow lain atau folder .github bersarang.
+
+Catatan:
+  - Workflow yang berkasnya sudah dihapus tetap tampil di sidebar Actions selama masih punya
+    riwayat run. Karena itu riwayat run-nya ikut dihapus oleh skrip di atas.
+  - Bila upstream termux-packages disalin ulang ke dtp-app/termux-packages, hapus folder
+    .github bawaannya (GitHub tidak membaca workflow bersarang, tetapi aturan ini tetap berlaku).
+  - Application ID tetap com.destian.termux.

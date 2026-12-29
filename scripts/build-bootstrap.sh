@@ -65,6 +65,7 @@ MIRRORED_HOSTS=()
 MIRROR_APPLIED=false
 BUILDER_IMAGE='ghcr.io/termux/package-builder:latest'
 BUILDER_IMAGE_SOURCE='pulled'
+IMAGE_BUILD_ATTEMPTS=4
 IMAGE_BUILT_LOCALLY=false
 # Build hanya diulang bila bagian akhir log memuat salah satu pola kegagalan jaringan ini.
 NETWORK_FAILURE_PATTERN='Failed to download|Could not resolve host|Failed to connect|Connection timed out|Connection reset by peer|Operation timed out|Temporary failure in name resolution|TLS connect error|SSL_ERROR_SYSCALL'
@@ -814,17 +815,24 @@ apply_recipe_patches
 
 # Cetak "MAJOR MINOR" NDK yang diharapkan source (Pkg.Revision = MAJOR.MINOR.x; huruf revisi: b=1, c=2, ...).
 # Tidak mencetak apa pun bila tidak bisa dibaca.
+# Nilai bawaan variabel di properties.sh, dua bentuk: VAR="x"  atau  : "${VAR:="x"}" (dipakai upstream sekarang).
+ndk_property() {
+  sed -nE \
+    -e "s/^[[:space:]]*(export[[:space:]]+)?$1=[[:space:]]*[\"']?([A-Za-z0-9]*).*/\2/p" \
+    -e "s/^[[:space:]]*:[[:space:]]*\"?\\\$\{$1:?=[[:space:]]*[\"']?([A-Za-z0-9]*).*/\1/p" \
+    "$PROPERTIES_FILE" 2>/dev/null | head -n1 || true
+}
+
 expected_ndk() {
-  local major letter parsed
-  major="$(grep -E '^[[:space:]]*(export[[:space:]]+)?TERMUX_NDK_VERSION_NUM=' "$PROPERTIES_FILE" 2>/dev/null \
-    | head -n1 | grep -oE '[0-9]+' | head -n1 || true)"
-  letter="$(grep -E '^[[:space:]]*(export[[:space:]]+)?TERMUX_NDK_REVISION=' "$PROPERTIES_FILE" 2>/dev/null \
-    | head -n1 | sed -nE "s/^[^=]*=[[:space:]]*[\"']?([a-z]?).*\$/\\1/p" || true)"
+  local major letter full
+  major="$(ndk_property TERMUX_NDK_VERSION_NUM | grep -oE '^[0-9]+' || true)"
+  letter="$(ndk_property TERMUX_NDK_REVISION | grep -oE '^[a-z]' || true)"
   if [[ -z "$major" ]]; then
-    parsed="$(grep -E '^[[:space:]]*(export[[:space:]]+)?TERMUX_NDK_VERSION=' "$PROPERTIES_FILE" 2>/dev/null \
-      | head -n1 | sed -nE "s/^[^=]*=[[:space:]]*[\"']?r?([0-9]+)([a-z]?).*\$/\\1 \\2/p" || true)"
-    if [[ -n "$parsed" ]]; then
-      IFS=' ' read -r major letter <<< "$parsed"
+    full="$(ndk_property TERMUX_NDK_VERSION)"
+    full="${full#r}"
+    if [[ "$full" =~ ^([0-9]+)([a-z]?)$ ]]; then
+      major="${BASH_REMATCH[1]}"
+      letter="${BASH_REMATCH[2]}"
     fi
   fi
   [[ -n "$major" ]] || return 0
@@ -917,12 +925,29 @@ build_local_builder_image() {
   remove_builder_containers
   docker image rm -f "$BUILDER_IMAGE" >/dev/null 2>&1 || true
   free_runner_space
-  if ! DOCKER_BUILDKIT=1 docker build --progress=plain --tag "$BUILDER_IMAGE" --file "$dockerfile" "$context" \
-      > "$DIST_DIR/image-build.log" 2>&1; then
-    log 'Build image Docker gagal. 60 baris terakhir:'
-    tail -n 60 "$DIST_DIR/image-build.log" || true
-    fail 'Gagal membangun image Docker builder dari Dockerfile source. Lihat image-build.log pada artifact.'
-  fi
+  # 1.6.24 (run 29 Des 2026, arm & x86_64): "Could not resolve 'apt.llvm.org'" sesaat saja sudah menggagalkan seluruh
+  # job. Sekarang apt di dalam image mengulang unduhannya sendiri, dan build image diulang bila gangguannya jaringan.
+  awk '{ print } $1 == "FROM" && !done { print "RUN echo \047Acquire::Retries \"10\";\047 > /etc/apt/apt.conf.d/80-destian-retries"; done = 1 }' \
+    "$dockerfile" > "$dockerfile.destian" && mv "$dockerfile.destian" "$dockerfile"
+  local try=1 attempt_log="$WORK_DIR/image-build-attempt.log"
+  local net_re="$NETWORK_FAILURE_PATTERN|Could not resolve|Unable to fetch some archives|Temporary failure resolving|Connection failed|Hash Sum mismatch|TLS handshake timeout|i/o timeout|50[234] (Bad Gateway|Service|Gateway)"
+  : > "$DIST_DIR/image-build.log"
+  while :; do
+    if DOCKER_BUILDKIT=1 docker build --progress=plain --tag "$BUILDER_IMAGE" --file "$dockerfile" "$context" \
+        > "$attempt_log" 2>&1; then
+      cat "$attempt_log" >> "$DIST_DIR/image-build.log"
+      break
+    fi
+    cat "$attempt_log" >> "$DIST_DIR/image-build.log"
+    log "Build image Docker gagal (percobaan $try dari $IMAGE_BUILD_ATTEMPTS). 60 baris terakhir:"
+    tail -n 60 "$attempt_log" || true
+    if (( try >= IMAGE_BUILD_ATTEMPTS )) || ! grep -Eqi "$net_re" "$attempt_log"; then
+      fail 'Gagal membangun image Docker builder dari Dockerfile source. Lihat image-build.log pada artifact.'
+    fi
+    log "Gangguan jaringan saat membangun image; diulang setelah ${RETRY_DELAY}s."
+    sleep "$((10#$RETRY_DELAY))"
+    try=$((try + 1))
+  done
   docker image inspect "$BUILDER_IMAGE" >/dev/null 2>&1 || fail "Image $BUILDER_IMAGE tidak ada setelah build."
   rm -rf "$src"
   BUILDER_IMAGE_SOURCE='local'
@@ -1195,6 +1220,36 @@ try_skip_failed_package() {
   log "Mode lanjut: '$failed_pkg' dibutuhkan saat runtime oleh bootstrap, tidak aman dilewati diam-diam. Build berhenti."
   return 1
 }
+
+# 1.6.24: paket di daftar yang TIDAK punya resep di source upstream (btop di ref infra-improvs) dikeluarkan SEBELUM
+# build. Upstream hanya mengabaikan errornya saat build, lalu perakitan di AKHIR gagal dengan
+# "No deb file found for package" setelah berjam-jam.
+package_has_recipe() {
+  local name="$1" dir
+  for dir in packages root-packages x11-packages; do
+    [[ -f "$UPSTREAM_DIR/$dir/$name/build.sh" ]] && return 0
+    [[ "$name" == *-static && -f "$UPSTREAM_DIR/$dir/${name%-static}/build.sh" ]] && return 0
+    compgen -G "$UPSTREAM_DIR/$dir/*/$name.subpackage.sh" >/dev/null && return 0
+  done
+  return 1
+}
+
+drop_packages_without_recipe() {
+  local item
+  local -a wanted=(${PACKAGE_ARRAY[@]+"${PACKAGE_ARRAY[@]}"})
+  # Tanpa resep bash berarti susunan source tidak dikenal: jangan menebak.
+  package_has_recipe bash || return 0
+  for item in ${wanted[@]+"${wanted[@]}"}; do
+    package_has_recipe "$item" && continue
+    if ((${#PROTECTED_PACKAGES[@]} > 0)) && has_package "$item" "${PROTECTED_PACKAGES[@]}"; then
+      fail "Paket WAJIB INTI '$item' tidak punya resep di source upstream ($UPSTREAM_REF)."
+    fi
+    remove_from_package_list "$item"
+    printf '%s\ttidak ada resep di source upstream\n' "$item" >> "$SKIPPED_PACKAGES_FILE"
+    printf '::warning::Paket %s tidak ada di source upstream (%s); dikeluarkan dari bootstrap.\n' "$item" "$UPSTREAM_REF"
+  done
+}
+drop_packages_without_recipe
 
 # Percobaan ulang sengaja TIDAK menjalankan clean.sh lagi. Bila container Docker upstream masih
 # menyimpan paket yang sudah selesai, paket itu dapat dilewati. Perilaku ini ditentukan upstream;

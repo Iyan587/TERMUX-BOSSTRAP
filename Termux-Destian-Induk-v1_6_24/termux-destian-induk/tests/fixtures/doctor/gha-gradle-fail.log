@@ -1,0 +1,14 @@
+2026-11-18T07:40:01.1000000Z ##[group]Run bash ./build-termux.sh --name com.destian.termux --type f-droid
+2026-11-18T07:40:01.1100000Z [36;1mbash ./build-termux.sh[0m
+2026-11-18T07:40:02.2000000Z ##[endgroup]
+2026-11-18T07:41:10.3000000Z > Task :app:preBuild UP-TO-DATE
+2026-11-18T07:41:12.3000000Z > Task :app:compileDebugJavaWithJavac FAILED
+2026-11-18T07:41:12.4000000Z [31;1mapp/src/main/java/com/destian/termux/app/TermuxActivity.java:123: error: cannot find symbol[0m
+2026-11-18T07:41:12.4100000Z         TermuxService svc = null;
+2026-11-18T07:41:12.4200000Z ^
+2026-11-18T07:41:12.5000000Z FAILURE: Build failed with an exception.
+2026-11-18T07:41:12.5100000Z * What went wrong:
+2026-11-18T07:41:12.5200000Z Execution failed for task ':app:compileDebugJavaWithJavac'.
+2026-11-18T07:41:12.5300000Z > Compilation failed; see the compiler error output for details.
+2026-11-18T07:41:12.6000000Z BUILD FAILED in 2m 14s
+2026-11-18T07:41:12.7000000Z ##[error]Process completed with exit code 1.
