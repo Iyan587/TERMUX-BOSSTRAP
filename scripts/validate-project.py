@@ -15,6 +15,7 @@ REQUIRED = [
     "config/paket-wajib-inti.txt",
     "config/paket-wajib.txt",
     "config/source-checksum-overrides.txt",
+    "config/source-fallbacks.txt",
     "config/source-url-overrides.txt",
     "config/source-mirrors.txt",
     "config/recipe-patches.txt",

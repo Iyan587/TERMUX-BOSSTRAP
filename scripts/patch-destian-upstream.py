@@ -213,6 +213,32 @@ MIRROR_BLOCK = r'''	# destian-mirror: mirrors.kernel.org sering timeout; coba se
 	fi
 '''
 
+FALLBACKS_FILE = Path(__file__).resolve().parent.parent / "config/source-fallbacks.txt"
+
+def fallback_block():
+    """Blok bash untuk config/source-fallbacks.txt: cadangan per URL persis. Kosong bila tidak ada entri."""
+    table = {}
+    if FALLBACKS_FILE.is_file():
+        for line in FALLBACKS_FILE.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split()
+            if len(parts) != 2 or not all(re.fullmatch(r"https?://[A-Za-z0-9._~+/-]+", u) for u in parts):
+                die(f"baris tidak valid di config/source-fallbacks.txt: {line!r}")
+            table.setdefault(parts[0], []).append(parts[1])
+    if not table:
+        return ""
+    cases = "".join("\t\t'%s') _destian_alt=(%s) ;;\n" % (url, " ".join("'%s'" % a for a in alts))
+                    for url, alts in table.items())
+    return ("\t# destian-fallback: config/source-fallbacks.txt (sha256 tetap diperiksa).\n"
+            "\tlocal _destian_a\n\tlocal -a _destian_alt=()\n"
+            "\tcase \"${1-}\" in\n" + cases + "\tesac\n"
+            "\tfor _destian_a in ${_destian_alt[@]+\"${_destian_alt[@]}\"}; do\n"
+            "\t\tif _DESTIAN_RETRY=0 _DESTIAN_GAGAL='[destian-fallback] cadangan gagal:' \\\n"
+            "\t\t\ttermux_download \"$_destian_a\" \"${@:2}\" && [[ -e \"$2\" ]]; then\n"
+            "\t\t\treturn 0\n\t\tfi\n\tdone\n")
+
 def patch_download_mirror(root):
     path = root / "scripts/build/termux_download.sh"
     if not path.is_file():
@@ -222,7 +248,7 @@ def patch_download_mirror(root):
     if MIRROR_MARK in original:
         print("[PATCH] destian-mirror: cadangan unduhan sudah terpasang")
         return
-    text, n = re.subn(r"(?m)^termux_download\(\)[ \t]*\{[ \t]*\n", lambda m: m.group(0) + MIRROR_BLOCK, original)
+    text, n = re.subn(r"(?m)^termux_download\(\)[ \t]*\{[ \t]*\n", lambda m: m.group(0) + fallback_block() + MIRROR_BLOCK, original)
     if n != 1:
         print(f"[PATCH AVISO] destian-mirror: fungsi termux_download tidak dikenali ({n}); cadangan tidak dipasang")
         return

@@ -1,0 +1,147 @@
+2026-12-06T02:57:23.6654906Z ##[group]Run set -Eeuo pipefail
+2026-12-06T02:57:23.6655288Z [36;1mset -Eeuo pipefail[0m
+2026-12-06T02:57:23.6655564Z [36;1mmkdir -p "$RUNNER_TEMP/diag" dist[0m
+2026-12-06T02:57:23.6655842Z [36;1mif [[ -n "$IN_REUSE_RUN_ID" ]]; then[0m
+2026-12-06T02:57:23.6656260Z [36;1m  echo "Mengambil bootstrap dari run $IN_REUSE_RUN_ID" | tee "$RUNNER_TEMP/diag/script-output.log"[0m
+2026-12-06T02:57:23.6656841Z [36;1m  gh run download "$IN_REUSE_RUN_ID" --name dtp-bootstrap --dir dist 2>&1 | tee -a "$RUNNER_TEMP/diag/script-output.log"[0m
+2026-12-06T02:57:23.6657325Z [36;1m  expected="$TERMUX_ARCHITECTURES"[0m
+2026-12-06T02:57:23.6657679Z [36;1m  if [[ "$expected" == 'all' ]]; then expected='aarch64,arm,i686,x86_64'; fi[0m
+2026-12-06T02:57:23.6658242Z [36;1m  EXPECTED_ARCHES="$expected" EXPECT_7ZIP=false bash scripts/verify-bootstrap.sh dist 2>&1 | tee -a "$RUNNER_TEMP/diag/script-output.log"[0m
+2026-12-06T02:57:23.6658719Z [36;1melse[0m
+2026-12-06T02:57:23.6659036Z [36;1m  bash scripts/build-bootstrap.sh 2>&1 | tee "$RUNNER_TEMP/diag/script-output.log"[0m
+2026-12-06T02:57:23.6659499Z [36;1mfi[0m
+2026-12-06T02:57:23.6686288Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-06T02:57:23.6686614Z env:
+2026-12-06T02:57:23.6686894Z   TERMUX_APP_PACKAGE: com.destian.termux
+2026-12-06T02:57:23.6687190Z   TERMUX_ARCHITECTURES: aarch64
+2026-12-06T02:57:23.6687474Z   TERMUX_PACKAGE_PROFILE: minimal
+2026-12-06T02:57:23.6687732Z   TERMUX_EXTRA_PACKAGES: 
+2026-12-06T02:57:23.6687964Z   TERMUX_ANDROID10: true
+2026-12-06T02:57:23.6688215Z   TERMUX_SKIP_UNNEEDED_SUBPACKAGES: true
+2026-12-06T02:57:23.6688488Z   TERMUX_BUILD_ATTEMPTS: 2
+2026-12-06T02:57:23.6688712Z   TERMUX_BUILDER_IMAGE_MODE: auto
+2026-12-06T02:57:23.6689085Z   TERMUX_PACKAGES_REPO: https://github.com/agnostic-apollo/termux-packages.git
+2026-12-06T02:57:23.6689446Z   TERMUX_PACKAGES_REF: infra-improvs
+2026-12-06T02:57:23.6689737Z   IN_REUSE_RUN_ID: 
+2026-12-06T02:57:23.6689978Z   GH_REPO: Destian27/TERMUX-BOSSSTRAP
+2026-12-06T02:57:23.6692445Z   GH_TOKEN: ***
+2026-12-06T02:57:23.6692822Z ##[endgroup]
+2026-12-06T02:57:23.7567897Z 
+2026-12-06T02:57:23.7568701Z [2026-12-06 02:57:23 UTC] Application ID: com.destian.termux
+2026-12-06T02:57:23.7576899Z 
+2026-12-06T02:57:23.7577534Z [2026-12-06 02:57:23 UTC] Arsitektur: aarch64
+2026-12-06T02:57:23.7586156Z 
+2026-12-06T02:57:23.7586656Z [2026-12-06 02:57:23 UTC] Profil paket: minimal
+2026-12-06T02:57:23.7595622Z 
+2026-12-06T02:57:23.7596232Z [2026-12-06 02:57:23 UTC] Paket tambahan: 7zip
+2026-12-06T02:57:23.7604669Z 
+2026-12-06T02:57:23.7605379Z [2026-12-06 02:57:23 UTC] Format Android 10+: true
+2026-12-06T02:57:23.7613688Z 
+2026-12-06T02:57:23.7614285Z [2026-12-06 02:57:23 UTC] Skip subpackage tak terpakai: true
+2026-12-06T02:57:23.7622728Z 
+2026-12-06T02:57:23.7623644Z [2026-12-06 02:57:23 UTC] Percobaan build maksimum: 2 (jeda 180s; diulang hanya untuk kegagalan jaringan)
+2026-12-06T02:57:23.7632278Z 
+2026-12-06T02:57:23.7632992Z [2026-12-06 02:57:23 UTC] Cek koneksi sumber: tunggu maksimum 600s untuk 4 host
+2026-12-06T02:57:23.7641915Z 
+2026-12-06T02:57:23.7642721Z [2026-12-06 02:57:23 UTC] Upstream: https://github.com/agnostic-apollo/termux-packages.git (infra-improvs)
+2026-12-06T02:57:23.7650568Z 
+2026-12-06T02:57:23.7651408Z [2026-12-06 02:57:23 UTC] Mode image Docker builder: auto
+2026-12-06T02:57:26.3496941Z 
+2026-12-06T02:57:26.3498492Z [2026-12-06 02:57:26 UTC] Cek koneksi sumber (sebelum build): semua host dapat dijangkau.
+2026-12-06T02:57:26.3509302Z 
+2026-12-06T02:57:26.3510126Z [2026-12-06 02:57:26 UTC] Meng-clone source termux-packages upstream...
+2026-12-06T02:57:26.3528160Z Cloning into '/home/runner/work/TERMUX-BOSSSTRAP/TERMUX-BOSSSTRAP/.work/termux-packages'...
+2026-12-06T02:57:28.1910203Z Configured TERMUX_APP__PACKAGE_NAME=com.destian.termux
+2026-12-06T02:57:31.8731140Z 
+2026-12-06T02:57:31.8732720Z [2026-12-06 02:57:31 UTC] Override checksum dipasang di x11-packages/foot/build.sh: 02072b8f0aaf... -> b3fa774983ab... (https://codeberg.org/dnkl/foot/archive/1.23.1.tar.gz)
+2026-12-06T02:57:31.8742385Z 
+2026-12-06T02:57:31.8743523Z [2026-12-06 02:57:31 UTC] Override checksum arsip source terpasang: 1.
+2026-12-06T02:57:34.8400254Z 
+2026-12-06T02:57:34.8401607Z [2026-12-06 02:57:34 UTC] Override sumber dipasang di packages/dos2unix/build.sh: 7.5.2 -> 7.5.7 (URL lama sudah 404/410: https://waterlan.home.xs4all.nl/dos2unix/dos2unix-7.5.2.tar.gz; baru: https://waterlander.net/dos2unix/files/dos2unix-7.5.7.tar.gz)
+2026-12-06T02:57:34.8421663Z 
+2026-12-06T02:57:34.8422558Z [2026-12-06 02:57:34 UTC] Override URL sumber terpasang: 1.
+2026-12-06T02:58:42.3541477Z 
+2026-12-06T02:58:42.3544623Z [2026-12-06 02:58:42 UTC] Mirror dipasang di packages/nano/build.sh: https://nano-editor.org/dist/latest/nano-8.5.tar.xz -> https://ftp.gnu.org/gnu/nano/nano-8.5.tar.xz (sumber di resep tidak dapat diunduh (timeout/DNS/gangguan server); sha256 arsip mirror sama dengan resep).
+2026-12-06T02:58:42.3547011Z 
+2026-12-06T02:58:42.3548166Z [2026-12-06 02:58:42 UTC] Mirror sumber terpasang: 1.
+2026-12-06T02:58:42.3650546Z 
+2026-12-06T02:58:42.3652145Z [2026-12-06 02:58:42 UTC] Mengecek kecocokan image Docker builder (ghcr.io/termux/package-builder:latest) dengan source...
+2026-12-06T03:00:12.5967760Z 
+2026-12-06T03:00:12.6206158Z [2026-12-06 03:00:12 UTC] Versi NDK yang diharapkan source tidak terbaca dari properties.sh; kecocokan image tidak bisa dipastikan.
+2026-12-06T03:00:12.6206895Z 
+2026-12-06T03:00:12.6207332Z [2026-12-06 03:00:12 UTC] Memakai image upstream. Bila build berhenti dengan "NDK not pointing at a directory", image dibangun otomatis lalu build diulang.
+2026-12-06T03:00:12.6207736Z 
+2026-12-06T03:00:12.6208030Z [2026-12-06 03:00:12 UTC] Membersihkan environment Docker upstream untuk mencegah sisa build package ID lain...
+2026-12-06T03:00:12.6283783Z Running container 'termux-package-builder' from image 'ghcr.io/termux/package-builder'...
+2026-12-06T03:00:12.6405699Z Creating new container...
+2026-12-06T03:00:20.4871804Z 46ea39e6a78cbba2c48477f6b81a73d587645f63df9cfd33fc2a5a627d609111
+2026-12-06T03:00:21.1084135Z 
+2026-12-06T03:00:21.1092443Z [2026-12-06 03:00:21 UTC] Mulai build bootstrap dari source package...
+2026-12-06T03:00:21.1094583Z 
+2026-12-06T03:00:21.1094879Z [2026-12-06 03:00:21 UTC] Build percobaan 1 dari 2...
+2026-12-06T03:00:21.1142291Z Running container 'termux-package-builder' from image 'ghcr.io/termux/package-builder'...
+2026-12-06T03:00:21.1807772Z [*] Building bootstraps for archs: aarch64
+2026-12-06T03:00:21.1838446Z 
+2026-12-06T03:00:21.1841552Z 
+2026-12-06T03:00:21.1841571Z 
+2026-12-06T03:00:21.1841649Z 
+2026-12-06T03:00:21.1841653Z 
+2026-12-06T03:00:21.1842227Z [*] Starting to build bootstrap for arch 'aarch64'...
+2026-12-06T03:00:21.2071501Z 
+2026-12-06T03:00:21.2071605Z 
+2026-12-06T03:00:21.2071610Z 
+2026-12-06T03:00:21.2558576Z [*] Starting to build package 'bash' for arch 'aarch64'...
+2026-12-06T03:00:21.2559417Z Ignoring -i option to download dependencies since repo package name (com.termux) does not equal app package name (com.destian.termux)
+2026-12-06T03:00:21.2562744Z [*] Building packages for arch 'aarch64': 'bash'
+2026-12-06T03:00:21.2684744Z [*] Building package 'bash'...
+2026-12-06T03:00:21.2700445Z ERROR: NDK not pointing at a directory!
+2026-12-06T03:00:21.2705672Z [*] Building 'bash' exited with exit code 1
+2026-12-06T03:00:21.2706584Z Failed to build package 'bash' for arch 'aarch64'
+2026-12-06T03:00:21.3173140Z 
+2026-12-06T03:00:21.3174354Z [2026-12-06 03:00:21 UTC] Image Docker builder tidak cocok dengan NDK yang diharapkan source. Membangun image yang cocok lalu mengulang build...
+2026-12-06T03:00:21.3183714Z 
+2026-12-06T03:00:21.3184643Z [2026-12-06 03:00:21 UTC] Membangun image Docker builder dari Dockerfile source (sekitar 15-25 menit)...
+2026-12-06T03:00:21.5094876Z 
+2026-12-06T03:00:21.5096293Z [2026-12-06 03:00:21 UTC] Konteks build image: /home/runner/work/TERMUX-BOSSSTRAP/TERMUX-BOSSSTRAP/.work/builder-image-src/scripts
+2026-12-06T03:00:23.1989499Z 
+2026-12-06T03:00:23.1991351Z [2026-12-06 03:00:23 UTC] Membersihkan paket besar bawaan runner untuk menambah ruang disk...
+2026-12-06T03:00:41.9757623Z /dev/mapper/cow-root   72G   40G   32G  56% /
+2026-12-06T03:06:20.5804115Z 
+2026-12-06T03:06:20.5805271Z [2026-12-06 03:06:20 UTC] Image builder lokal siap: ghcr.io/termux/package-builder:latest
+2026-12-06T03:06:20.5815653Z 
+2026-12-06T03:06:20.5816498Z [2026-12-06 03:06:20 UTC] Build percobaan 1 dari 2...
+2026-12-06T03:06:20.5870283Z Running container 'termux-package-builder' from image 'ghcr.io/termux/package-builder'...
+2026-12-06T03:06:20.5976465Z Creating new container...
+2026-12-06T03:06:20.6787879Z 66148f0212abd366c01a4bab1a63bf398bfb2a960a1c4addce3efde9d593e6bb
+2026-12-06T03:06:20.8338259Z [*] Building bootstraps for archs: aarch64
+2026-12-06T03:06:20.8375355Z 
+2026-12-06T03:06:20.8375482Z 
+2026-12-06T03:06:20.8377465Z 
+2026-12-06T03:06:20.8377857Z 
+2026-12-06T03:06:20.8377954Z 
+2026-12-06T03:06:20.8378713Z [*] Starting to build bootstrap for arch 'aarch64'...
+2026-12-06T03:06:20.8628324Z 
+2026-12-06T03:06:20.8628513Z 
+2026-12-06T03:06:20.8628604Z 
+2026-12-06T03:06:20.8629420Z [*] Starting to build package 'bash' for arch 'aarch64'...
+2026-12-06T03:06:20.9166338Z Ignoring -i option to download dependencies since repo package name (com.termux) does not equal app package name (com.destian.termux)
+2026-12-06T03:23:57.1218002Z [*] Building 'bash' exited with exit code 0
+2026-12-06T03:23:57.1220775Z [*] Starting to build package 'bzip2' for arch 'aarch64'...
+2026-12-06T03:24:00.6931571Z [*] Building 'bzip2' exited with exit code 0
+2026-12-06T03:24:00.6933726Z [*] Starting to build package 'proot' for arch 'aarch64'...
+2026-12-06T03:24:21.1270407Z [*] Building 'proot' exited with exit code 0
+2026-12-06T03:24:21.1271805Z [*] Starting to build package 'coreutils' for arch 'aarch64'...
+2026-12-06T03:24:21.2107236Z [*] Building 'coreutils' exited with exit code 0
+2026-12-06T03:24:21.2109358Z [*] Starting to build package 'curl' for arch 'aarch64'...
+2026-12-06T03:24:57.5943347Z [*] Building 'curl' exited with exit code 0
+2026-12-06T03:24:57.5945209Z [*] Starting to build package 'dash' for arch 'aarch64'...
+2026-12-06T03:29:51.1354392Z   adding: tmp/ (stored 0%)
+2026-12-06T03:29:51.1477128Z [*] Finished successfully (bootstrap-aarch64.zip).
+2026-12-06T03:29:51.1495352Z [*] Building bootstrap for arch 'aarch64' completed in 0 hours 23 minutes 31 seconds
+2026-12-06T03:29:51.1509313Z [*] Building bootstraps completed in 0 hours 23 minutes 31 seconds
+2026-12-06T03:29:51.2521066Z 
+2026-12-06T03:29:51.2522188Z [2026-12-06 03:29:51 UTC] Kegagalan tidak tampak seperti masalah download/jaringan (tidak ada pola itu di 200 baris terakhir log). Build tidak diulang.
+2026-12-06T03:29:51.2795356Z 
+2026-12-06T03:29:51.2796312Z Penyebab: bukan masalah download/jaringan maupun NDK. Cari "Failed to build package" lalu baca error pertama (bukan yang terakhir) di build.log.
+2026-12-06T03:29:51.2797268Z [ERROR] Build gagal setelah 1 percobaan. Cari 'Failed to build package' dan 'Failed to download' di build.log.
+2026-12-06T03:29:51.2815772Z ##[error]Process completed with exit code 1.

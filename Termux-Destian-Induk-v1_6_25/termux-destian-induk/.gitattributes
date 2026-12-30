@@ -1,0 +1,17 @@
+# Akhir baris LF di semua file teks: CRLF merusak skrip Bash, YAML, dan patch di Linux/GitHub Actions.
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.patch text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+
+# File biner: jangan diubah.
+*.zip binary
+*.apk binary
+*.xz binary
+*.deb binary
+*.png binary
+*.jpg binary

@@ -1251,9 +1251,20 @@ drop_packages_without_recipe() {
 }
 drop_packages_without_recipe
 
-# Percobaan ulang sengaja TIDAK menjalankan clean.sh lagi. Bila container Docker upstream masih
-# menyimpan paket yang sudah selesai, paket itu dapat dilewati. Perilaku ini ditentukan upstream;
-# bila tidak berlaku, percobaan ulang membangun dari awal.
+# 1.6.25 (run 6, 29 Des 2026): build-bootstraps.sh upstream, tanpa --no-clean, menjalankan clean.sh dan menghapus
+# semua .deb di output/ SETIAP kali dipanggil. Akibatnya percobaan ulang (termasuk setelah satu paket dibuang)
+# mengulang dari nol (±190 paket dibangun 580-785 kali sampai waktu habis), dan progres yang dipulihkan dari run
+# sebelumnya langsung terhapus. Lingkungan sudah dibersihkan kit di atas, jadi --no-clean aman di sini.
+# Hanya untuk SATU arsitektur (sama dengan sambung progres); build gabungan tetap memakai pembersihan upstream.
+NO_CLEAN_ARGS=()
+if (( ${#ARCH_ARRAY[@]} == 1 )); then
+  if grep -q -- '--no-clean)' "$BUILDER_FILE"; then
+    NO_CLEAN_ARGS=(--no-clean)
+  else
+    log 'PERINGATAN: build-bootstraps.sh tidak mengenal --no-clean; percobaan ulang dan sambung progres akan membangun dari awal.'
+  fi
+fi
+
 log 'Mulai build bootstrap dari source package...'
 : > "$DIST_DIR/build.log"
 BUILD_OK=false
@@ -1276,7 +1287,7 @@ while :; do
     (( remaining >= BUILD_MIN_SECONDS )) || remaining="$BUILD_MIN_SECONDS"
     limit_cmd=(timeout --kill-after=60 "$remaining")
   fi
-  { cd "$UPSTREAM_DIR" && ${limit_cmd[@]+"${limit_cmd[@]}"} ./scripts/run-docker.sh ./scripts/build-bootstraps.sh "${BUILD_ARGS[@]}"; } 2>&1 \
+  { cd "$UPSTREAM_DIR" && ${limit_cmd[@]+"${limit_cmd[@]}"} ./scripts/run-docker.sh ./scripts/build-bootstraps.sh ${NO_CLEAN_ARGS[@]+"${NO_CLEAN_ARGS[@]}"} "${BUILD_ARGS[@]}"; } 2>&1 \
       | tee -a "$DIST_DIR/build.log" | tee "$ATTEMPT_LOG" || BUILD_RC=$?
   if (( BUILD_RC == 0 )); then
     BUILD_OK=true

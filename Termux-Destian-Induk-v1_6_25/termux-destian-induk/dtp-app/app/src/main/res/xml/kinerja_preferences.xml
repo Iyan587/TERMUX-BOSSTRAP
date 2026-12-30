@@ -1,0 +1,35 @@
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory
+        app:key="kinerja_kategori_jaringan"
+        app:title="@string/kinerja_kategori_jaringan">
+
+        <SwitchPreferenceCompat
+            app:key="kinerja_jaringan_cepat"
+            app:title="@string/kinerja_jaringan_title"
+            app:summary="@string/kinerja_jaringan_summary"
+            app:defaultValue="true" />
+
+        <Preference
+            app:key="kinerja_info_uji"
+            app:title="@string/kinerja_uji_title"
+            app:summary="@string/kinerja_uji_summary"
+            app:persistent="false"
+            app:selectable="false" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:key="kinerja_kategori_output"
+        app:title="@string/kinerja_kategori_output">
+
+        <Preference
+            app:key="kinerja_info_output"
+            app:title="@string/kinerja_output_title"
+            app:summary="@string/kinerja_output_summary"
+            app:persistent="false"
+            app:selectable="false" />
+
+    </PreferenceCategory>
+
+</PreferenceScreen>

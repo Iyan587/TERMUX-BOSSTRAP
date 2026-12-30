@@ -356,6 +356,8 @@ jobs:
           IN_BUILDER_IMAGE: ${{ inputs.builder_image }}
           IN_SKIP: ${{ inputs.skip_unneeded_subpackages }}
           IN_APT_URL: ${{ vars.APT_REPO_URL }}
+          # 1.6.25: hanya hal yang mengubah ISI paket. Menambah mirror/daftar paket tidak membuang progres berjam-jam.
+          PROG_KIT_HASH: ${{ hashFiles('scripts/patch-destian-upstream.py', 'scripts/recipe_patches.py', 'scripts/progress-container.sh', 'config/recipe-patches.txt') }}
         run: |
           set -Eeuo pipefail
           upstream="$(git ls-remote "$TERMUX_PACKAGES_REPO" "refs/heads/$TERMUX_PACKAGES_REF" "refs/tags/$TERMUX_PACKAGES_REF" | head -n 1 | cut -f1 || true)"
@@ -366,6 +368,9 @@ jobs:
           hash="$(printf '%s\n' "$TERMUX_ARCHITECTURES" "$TERMUX_PACKAGE_PROFILE" "$TERMUX_EXTRA_PACKAGES" "$TERMUX_MANDATORY_PACKAGES" "$TERMUX_ANDROID10" \
             "$IN_SKIP" "$IN_BUILDER_IMAGE" "$IN_APT_URL" "$GITHUB_REPOSITORY" "$TERMUX_APP_PACKAGE" "$upstream" "$KIT_HASH" | sha256sum | cut -c1-32)"
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          prog="$(printf '%s\n' "$TERMUX_ARCHITECTURES" "$TERMUX_ANDROID10" "$IN_SKIP" "$IN_BUILDER_IMAGE" "$IN_APT_URL" \
+            "$GITHUB_REPOSITORY" "$TERMUX_APP_PACKAGE" "$upstream" "$PROG_KIT_HASH" | sha256sum | cut -c1-32)"
+          echo "prog=$prog" >> "$GITHUB_OUTPUT"
           echo "Kunci cache: $hash (upstream $upstream)"
 
       - name: Restore cached bootstrap
@@ -391,8 +396,8 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: .progress
-          key: dtp-prog-${{ steps.cachekey.outputs.hash }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: dtp-prog-${{ steps.cachekey.outputs.hash }}-
+          key: dtp-prog-${{ steps.cachekey.outputs.prog }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: dtp-prog-${{ steps.cachekey.outputs.prog }}-
 
       - name: Build bootstrap archives
         id: bootstrap
@@ -429,7 +434,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: .progress
-          key: dtp-prog-${{ steps.cachekey.outputs.hash }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: dtp-prog-${{ steps.cachekey.outputs.prog }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Check bootstrap belongs to com.destian.termux
         id: prefixcheck
@@ -482,6 +487,7 @@ jobs:
 
       - name: Place bootstrap into app source
         id: place
+        if: ${{ !cancelled() && steps.bootstrap.outcome == 'success' }}
         continue-on-error: true
         shell: bash
         run: |
@@ -556,6 +562,7 @@ jobs:
 
       - name: Build APK with Gradle
         id: gradle
+        if: ${{ !cancelled() && steps.bootstrap.outcome == 'success' }}
         continue-on-error: true
         env:
           TERMUX_KEYSTORE_PASSWORD: ${{ secrets.DESTIAN_KEYSTORE_PASSWORD }}
@@ -585,6 +592,7 @@ jobs:
 
       - name: Verify APK embeds the built bootstrap
         id: apkcheck
+        if: ${{ !cancelled() && steps.bootstrap.outcome == 'success' }}
         continue-on-error: true
         shell: bash
         run: |
@@ -599,6 +607,7 @@ jobs:
 
       - name: Verify APK signature
         id: verify
+        if: ${{ !cancelled() && steps.bootstrap.outcome == 'success' }}
         continue-on-error: true
         shell: bash
         run: |
@@ -623,6 +632,7 @@ jobs:
 
       - name: Verify APK is universal and supports Android 7+
         id: universal
+        if: ${{ !cancelled() && steps.bootstrap.outcome == 'success' }}
         continue-on-error: true
         shell: bash
         run: |
@@ -652,6 +662,7 @@ jobs:
 
       - name: Collect APK and results
         id: collect
+        if: ${{ !cancelled() && steps.bootstrap.outcome == 'success' }}
         continue-on-error: true
         shell: bash
         run: |
@@ -895,7 +906,7 @@ jobs:
         continue-on-error: true
         shell: bash
         env:
-          JOB_STATUS: ${{ job.status }}
+          JOB_STATUS: ${{ steps.gate.outputs.status || job.status }}
         run: bash scripts/kumpulkan-log.sh log-out
 
       - name: Upload raw logs

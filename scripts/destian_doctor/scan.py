@@ -20,7 +20,7 @@ from .model import ERROR, INFO, WARNING, install_hint
 REQUIRED = [
     ".github/workflows/build-dtp-apk.yml",
     "config/package-profiles/minimal.txt", "config/package-profiles/standard.txt", "config/package-profiles/developer.txt",
-    "config/source-checksum-overrides.txt", "config/source-url-overrides.txt", "config/source-mirrors.txt",
+    "config/source-checksum-overrides.txt", "config/source-fallbacks.txt", "config/source-url-overrides.txt", "config/source-mirrors.txt",
     "scripts/build-bootstrap.sh", "scripts/source_url_overrides.py", "scripts/source_mirrors.py", "scripts/verify-bootstrap.sh", "scripts/wait-for-sources.sh", "scripts/validate-project.py",
     "scripts/destian-doctor.py", "scripts/destian_doctor",
     "tests/test-kit.sh", "tests/test-app-generator.sh", "tests/test-doctor.sh", "tests/test_doctor.py",
