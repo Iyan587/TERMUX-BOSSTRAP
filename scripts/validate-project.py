@@ -28,6 +28,7 @@ REQUIRED = [
     "scripts/source_url_overrides.py",
     "scripts/source_mirrors.py",
     "scripts/recipe_patches.py",
+    "scripts/patch-download-fallback.py",
     "scripts/skip_package.py",
     "scripts/verify-bootstrap.sh",
     "scripts/verify-apk-bootstrap.py",

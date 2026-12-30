@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pilihan latar terminal. Urutan dan nilai harus sama dengan enum LatarTerminal. -->
+    <string-array name="tampilan_latar_entries">
+        <item>Putih</item>
+        <item>Hitam</item>
+        <item>Hijau</item>
+        <item>Biru</item>
+        <item>Ungu</item>
+        <item>Kuning</item>
+        <item>Merah</item>
+        <item>Oranye</item>
+        <item>Cyan</item>
+        <item>Merah Muda</item>
+        <item>Abu-abu</item>
+        <item>Matrix</item>
+    </string-array>
+    <string-array name="tampilan_latar_values">
+        <item>putih</item>
+        <item>hitam</item>
+        <item>hijau</item>
+        <item>biru</item>
+        <item>ungu</item>
+        <item>kuning</item>
+        <item>merah</item>
+        <item>oranye</item>
+        <item>cyan</item>
+        <item>merah_muda</item>
+        <item>abu_abu</item>
+        <item>matrix</item>
+    </string-array>
+
+    <!-- v1.6.7: cara kirim teks banyak baris. Urutan dan nilai harus sama dengan enum ModeKirimPerintah. -->
+    <string-array name="atur_termux_mode_entries">
+        <item>Potong perintah otomatis</item>
+        <item>Tidak dipotong, menyesuaikan perintah</item>
+    </string-array>
+    <string-array name="atur_termux_mode_values">
+        <item>potong_otomatis</item>
+        <item>tanpa_potong</item>
+    </string-array>
+</resources>

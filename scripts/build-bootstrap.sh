@@ -991,6 +991,10 @@ ensure_builder_image
 
 [[ -n "$REPO_URL" ]] || fail 'Isi TERMUX_DESTIAN_REPO_URL (URL https repo apt com.destian.termux).'
 python3 "$ROOT_DIR/scripts/patch-destian-upstream.py" "$UPSTREAM_DIR" "$REPO_URL"
+# 1.6.26 (run 7, 30 Des 2026): archive.hadrons.org mati dan seluruh build gagal. Bila alamat resep tidak bisa diunduh,
+# arsip publik dicoba (sha256 wajib sama). Gagal memasang jaring pengaman ini tidak boleh menghentikan build.
+python3 "$ROOT_DIR/scripts/patch-download-fallback.py" "$UPSTREAM_DIR" \
+  || log 'PERINGATAN: cadangan unduhan umum tidak terpasang; build tetap lanjut.'
 
 log 'Membersihkan environment Docker upstream untuk mencegah sisa build package ID lain...'
 (

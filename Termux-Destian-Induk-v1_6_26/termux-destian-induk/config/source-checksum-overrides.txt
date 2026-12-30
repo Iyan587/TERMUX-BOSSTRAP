@@ -1,0 +1,28 @@
+# Override checksum arsip source untuk resep termux-packages (dipakai scripts/build-bootstrap.sh,
+# jalur A dan C). Satu baris per arsip:
+#
+#   <sha256-lama-di-resep> <sha256-baru> <url-arsip>
+#
+# Kapan dipakai: server sumber membuat ulang arsip (mis. Codeberg/Forgejo mengubah cara
+# membuat tar.gz untuk "archive/<tag>.tar.gz") sehingga isi tetap sama tetapi checksum berubah, dan
+# resep upstream belum diperbarui. Build gagal dengan "Wrong checksum for <url>".
+#
+# Aturan keamanan (semuanya diperiksa script; bila ada yang gagal, override TIDAK dipasang dan
+# build berjalan seperti biasa, jadi paling buruk hasilnya sama dengan tanpa file ini):
+#   1. sha256-lama harus benar-benar ada di resep upstream (build.sh) hasil clone. Bila upstream
+#      sudah memperbarui resepnya, baris ini otomatis tidak terpakai.
+#   2. Arsip diunduh dari <url-arsip> sebelum build, harus berupa tar.gz yang valid, dan
+#      sha256-nya harus sama persis dengan <sha256-baru>. Bila server menyajikan arsip lain lagi,
+#      override tidak dipasang.
+#   3. Hanya checksum di resep hasil clone yang diubah (bukan source ini, bukan repo upstream).
+#
+# Nonaktifkan semua override: TERMUX_SOURCE_CHECKSUM_OVERRIDES=off
+# Pakai berkas lain:          TERMUX_SOURCE_CHECKSUM_OVERRIDES=/path/ke/berkas.txt
+
+# foot 1.23.1 (sumber terminfo "foot" di paket ncurses). Dicatat dari log GitHub Actions
+# 5 Desember 2026: Expected 02072b8f... / Actual b3fa7749... untuk arsip yang sama.
+02072b8f0aaf26907b6b02293c875539ce52fc59079344e7cf811ab03394cfa3 b3fa774983abb5f95aecca4557d146091d8666bc65fb310d4d3e38327357ade9 https://codeberg.org/dnkl/foot/archive/1.23.1.tar.gz
+
+# screen 5.0.1 (run 6, 29 Des 2026): ftp.gnu.org, ftpmirror.gnu.org dan mirrors.kernel.org sama-sama menyajikan
+# 2dae36f4..., begitu juga arsip .orig Ubuntu.
+bca9b5b9022ca7b8c1a61b503e53ace7dd7cb61eac14e39e7ccbc0b139495d49 2dae36f4db379ffcd14b691596ba6ec18ac3a9e22bc47ac239789ab58409869d https://ftp.gnu.org/gnu/screen/screen-5.0.1.tar.gz

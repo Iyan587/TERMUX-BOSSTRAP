@@ -1,0 +1,21 @@
+# Alamat cadangan unduhan source (dipakai scripts/patch-destian-upstream.py, saat paket DIUNDUH).
+#   <url-di-resep> <url-cadangan>        satu cadangan per baris; urutan baris = urutan dicoba
+# Cadangan dicoba lebih dulu, lalu alamat resep. sha256 resep tetap diperiksa, jadi isi lain ditolak.
+# Berbeda dengan source-mirrors.txt: nama berkas boleh beda dan tidak bergantung pada pemeriksaan sebelum build.
+
+# nmap dibuang di keempat arsitektur (run 6): fossies.org 410. Arsip Ubuntu terverifikasi sha256-nya sama.
+https://fossies.org/linux/misc/libpcap-1.10.5.tar.xz http://archive.ubuntu.com/ubuntu/pool/main/libp/libpcap/libpcap_1.10.5.orig.tar.xz
+# zsh dibuang (run 6): www.zsh.org 404. Arsip Ubuntu terverifikasi sha256-nya sama.
+https://www.zsh.org/pub/zsh-5.9.tar.xz http://archive.ubuntu.com/ubuntu/pool/main/z/zsh/zsh_5.9.orig.tar.xz
+# lftp dibuang di arm (run 6): lftp.yar.ru sangat lambat. Arsip Ubuntu terverifikasi sha256-nya sama.
+http://lftp.yar.ru/ftp/lftp-4.9.2.tar.gz http://archive.ubuntu.com/ubuntu/pool/main/l/lftp/lftp_4.9.2.orig.tar.gz
+# attr gagal di arm (run 6, savannah 502/504) dan menyeret ttyd, dnsutils, zsh, gettext. Cadangan di bawah BELUM
+# diverifikasi dari sandbox pembuat patch; bila isinya tidak cocok, otomatis ditolak sha256.
+http://download.savannah.gnu.org/releases/attr/attr-2.5.2.tar.gz https://download-mirror.savannah.gnu.org/releases/attr/attr-2.5.2.tar.gz
+http://download.savannah.gnu.org/releases/attr/attr-2.5.2.tar.gz https://sources.buildroot.net/attr/attr-2.5.2.tar.gz
+http://download.savannah.gnu.org/releases/attr/attr-2.5.2.tar.gz https://distfiles.macports.org/attr/attr-2.5.2.tar.gz
+
+# libmd (dependensi apt), run 7 (30 Des 2026): archive.hadrons.org timeout di keempat arsitektur, build gagal total.
+# libbsd.freedesktop.org adalah alamat resmi kedua dari pembuat libmd; arsip .orig Ubuntu ber-sha256 sama (1bd6aa42...).
+https://archive.hadrons.org/software/libmd/libmd-1.1.0.tar.xz https://libbsd.freedesktop.org/releases/libmd-1.1.0.tar.xz
+https://archive.hadrons.org/software/libmd/libmd-1.1.0.tar.xz http://archive.ubuntu.com/ubuntu/pool/main/libm/libmd/libmd_1.1.0.orig.tar.xz
