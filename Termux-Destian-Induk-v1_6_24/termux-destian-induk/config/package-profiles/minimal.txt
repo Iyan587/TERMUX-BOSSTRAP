@@ -1,2 +1,0 @@
-# Paket tambahan minimal. Bootstrap tetap mendapatkan komponen inti dari upstream.
-7zip

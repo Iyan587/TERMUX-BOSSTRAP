@@ -1,9 +1,0 @@
-<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
-
-    <Preference
-        app:key="donasi"
-        app:title="@string/donasi_preference_title"
-        app:summary="@string/donasi_preference_summary"
-        app:persistent="false"/>
-
-</PreferenceScreen>
